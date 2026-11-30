@@ -136,10 +136,14 @@
 			document.addEventListener('click', function (e) { if (!document.getElementById('langPicker').contains(e.target)) close(); });
 			document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 		})();
-		// Após o login o cliente recarrega as traduções de data.user.locale (valor
-		// do servidor). Reescreve esse campo, só nesta página, para o idioma escolhido.
+		// O cliente (rf.refreshUser) recarrega as traduções de data.user.locale
+		// (valor da BD) em QUALQUER resposta que traga o objecto user — login,
+		// syncGame, getDailyBonusRewardData, startQuest, etc. — e não só no login.
+		// Reescreve esse campo, só nesta página, para o idioma escolhido, em todas
+		// as respostas do request.php. O indexOf evita JSON.parse quando a
+		// resposta nem sequer tem um campo locale.
 		function hzApplyLocale(body, text) {
-			if (!/action=(autoLoginUser|loginUser|registerUser|registerUserSSO)(&|$)/.test('' + body)) return text;
+			if (typeof text !== 'string' || text.indexOf('"locale"') === -1) return text;
 			try {
 				var r = JSON.parse(text);
 				if (r && r.data && r.data.user && typeof r.data.user.locale === 'string' && r.data.user.locale !== hzLocale) {
@@ -225,7 +229,7 @@
 				// responseType arraybuffer/blob) ler responseText lanca InvalidStateError
 				// e quebrava o carregamento do jogo.
 				if ((''+this.__u).indexOf('request.php')!==-1) {
-					// Troca data.user.locale nas respostas de login (ver hzApplyLocale).
+					// Troca data.user.locale em todas as respostas (ver hzApplyLocale).
 					try{
 						var lx = this, lb = b, cache = null;
 						var desc = function(name){ return Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, name); };

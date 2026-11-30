@@ -137,10 +137,16 @@ server-laravel/public/
   no servidor/BD. Ao escolher, a página recarrega com
   `clientVars.default_locale = hzLocale`, e o cliente carrega
   `assets/i18n/<locale>/text.data`.
-- Após o login o cliente recarrega as traduções de `data.user.locale` (valor
-  da BD, `pt_BR`). Para não persistir nada, o wrapper de XHR do index.html
-  (`hzApplyLocale`) reescreve esse campo nas respostas de
-  `autoLoginUser`/`loginUser`/`registerUser`/`registerUserSSO`, só no browser.
+- O cliente (`rf.refreshUser`) recarrega as traduções de `data.user.locale`
+  (valor da BD, `pt_BR`) em **qualquer** resposta que traga o objecto `user`
+  (login, `syncGame`, `getDailyBonusRewardData`, `startQuest`, ...), não só no
+  login. Para não persistir nada, o wrapper de XHR do index.html
+  (`hzApplyLocale`) reescreve esse campo em todas as respostas do
+  `request.php`, só no browser (salta o `JSON.parse` quando a resposta não
+  contém `"locale"`). A 1.ª versão só tratava as acções de login e o idioma
+  voltava a `pt_BR` na primeira resposta seguinte com `user`.
+- Limitação: o selector de idioma das definições do próprio jogo grava na BD,
+  mas o wrapper continua a impor o idioma do selector da topbar.
 - Os `text.data` de en_GB/fr_FR/it_IT/de_DE foram copiados do CDN oficial para
   `public/assets/i18n/` (pasta ignorada pelo git, como o resto dos assets).
 - Por validar: impacto real no tempo de arranque no browser (medição offline:
