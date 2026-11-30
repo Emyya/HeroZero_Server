@@ -119,7 +119,7 @@ server-laravel/public/
 └── assets/
     ├── artifacts/  → symlink para HeroZero_Server/assets/artifacts
     ├── data/       → symlink para HeroZero_Server/assets/data
-    ├── i18n/pt_BR/ (directório real)
+    ├── i18n/<locale>/text.data (directórios reais: pt_BR, en_GB, fr_FR, it_IT, de_DE)
     ├── textures/   (espelho do CDN — pré-descarregados + auto-cache)
     └── spine/      (criado automaticamente pelo proxy ao 1.º pedido)
 ```
@@ -128,6 +128,23 @@ server-laravel/public/
   priorizado sobre o CDN — sem tocar em listas nem em código.
 - O proxy cria subpastas (`mkdir -p`) conforme necessário.
 - Os symlinks `artifacts` e `data` são seguidos pelo `php artisan serve`.
+
+### Selector de idioma (topbar do index.html)
+
+- Dropdown com bandeiras (SVG inline): Português (`pt_BR`), English (`en_GB`),
+  Français (`fr_FR`), Italiano (`it_IT`), Deutsch (`de_DE`).
+- A escolha fica **só no browser** (`localStorage.hz_locale`); nada é gravado
+  no servidor/BD. Ao escolher, a página recarrega com
+  `clientVars.default_locale = hzLocale`, e o cliente carrega
+  `assets/i18n/<locale>/text.data`.
+- Após o login o cliente recarrega as traduções de `data.user.locale` (valor
+  da BD, `pt_BR`). Para não persistir nada, o wrapper de XHR do index.html
+  (`hzApplyLocale`) reescreve esse campo nas respostas de
+  `autoLoginUser`/`loginUser`/`registerUser`/`registerUserSSO`, só no browser.
+- Os `text.data` de en_GB/fr_FR/it_IT/de_DE foram copiados do CDN oficial para
+  `public/assets/i18n/` (pasta ignorada pelo git, como o resto dos assets).
+- Por validar: impacto real no tempo de arranque no browser (medição offline:
+  ~2 ms para reescrever um `autoLoginUser` de 125 KB).
 
 ---
 

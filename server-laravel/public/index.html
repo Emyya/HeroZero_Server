@@ -27,6 +27,15 @@
 		.account-link { display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 11px; border:1px solid var(--line); border-radius:6px; color:var(--text); text-decoration:none; font-size:13px; font-weight:700; background:var(--surface-2); }
 		.account-link:hover { border-color:var(--brand); color:var(--brand); }
 		.account-link svg { width:16px; height:16px; fill:currentColor; }
+		.lang { position:relative; }
+		.lang-btn { display:inline-flex; align-items:center; gap:8px; height:34px; padding:0 10px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--text); font:700 13px/1 inherit; font-family:inherit; cursor:pointer; white-space:nowrap; }
+		.lang-btn:hover, .lang-btn:focus-visible, .lang-btn[aria-expanded="true"] { border-color:var(--brand); outline:none; }
+		.lang-btn::after { content:""; width:0; height:0; border-left:4px solid transparent; border-right:4px solid transparent; border-top:5px solid var(--muted); margin-left:2px; }
+		.lang-flag { width:22px; height:15px; flex:none; border-radius:2px; box-shadow:0 0 0 1px rgba(255,255,255,.15); display:block; }
+		.lang-menu { position:absolute; top:calc(100% + 6px); left:0; min-width:100%; margin:0; padding:4px; list-style:none; background:var(--surface-2); border:1px solid var(--line); border-radius:6px; box-shadow:0 10px 28px rgba(0,0,0,.45); z-index:30; }
+		.lang-menu li { display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:4px; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+		.lang-menu li:hover, .lang-menu li:focus { background:var(--surface); color:var(--brand); outline:none; }
+		.lang-menu li[aria-selected="true"] { color:var(--brand); }
 		.debug { background:#15181a; border-bottom:1px solid var(--line); }
 		.debug summary { min-height:34px; display:flex; align-items:center; gap:10px; padding:6px 22px; cursor:pointer; list-style:none; color:var(--muted); font-size:12px; }
 		.debug summary::-webkit-details-marker { display:none; }
@@ -40,7 +49,7 @@
 		#appClient canvas { display:block; width:100% !important; height:100% !important; }
 		@media (max-width:680px) {
 			.topbar { height:54px; padding:0 12px; }
-			.brand-env,.online span,.account-link span { display:none; }
+			.brand-env,.online span,.account-link span,.lang-btn span { display:none; }
 			.server-clock { display:none; }
 			.session { gap:9px; }
 			.hero-name { max-width:120px; }
@@ -59,6 +68,10 @@
 		</div>
 		<div class="server-clock" id="serverClock"></div>
 		<div class="session">
+			<div class="lang" id="langPicker">
+				<button type="button" class="lang-btn" id="langBtn" aria-haspopup="listbox" aria-expanded="false" title="Idioma"></button>
+				<ul class="lang-menu" id="langMenu" role="listbox" hidden></ul>
+			</div>
 			<div class="online"><i class="online-dot"></i><span>Online</span></div>
 			<div class="hero-name" id="whoami">Carregando...</div>
 			<a class="account-link" href="/beta.html" title="Trocar conta" aria-label="Trocar conta">
@@ -71,6 +84,72 @@
 		<summary><span id="diag">Iniciando diagnóstico...</span></summary>
 		<pre id="errbox">Aguardando chamadas ao request.php...</pre>
 	</details>
+
+	<script type="text/javascript">
+		// --- Idioma do cliente (só no browser, sem persistência no servidor) ---
+		// A escolha fica em localStorage 'hz_locale'. O ficheiro carregado é
+		// assets/i18n/<locale>/text.data.
+		var HZ_LOCALES = ['pt_BR', 'en_GB', 'fr_FR', 'it_IT', 'de_DE'];
+		var hzLocale = (function () {
+			var v = null;
+			try { v = localStorage.getItem('hz_locale'); } catch (e) {}
+			return HZ_LOCALES.indexOf(v) >= 0 ? v : 'pt_BR';
+		})();
+		(function () {
+			// Bandeiras em SVG inline (emoji de bandeira não renderiza no Windows).
+			var FLAGS = {
+				pt_BR: '<rect width="22" height="15" fill="#009c3b"/><path d="M11 1.6 20.2 7.5 11 13.4 1.8 7.5Z" fill="#ffdf00"/><circle cx="11" cy="7.5" r="3.4" fill="#002776"/><path d="M7.7 6.9c2.3-.5 4.6-.2 6.6.9" stroke="#fff" stroke-width=".7" fill="none"/>',
+				en_GB: '<rect width="22" height="15" fill="#012169"/><path d="M0 0 22 15M22 0 0 15" stroke="#fff" stroke-width="3"/><path d="M0 0 22 15M22 0 0 15" stroke="#c8102e" stroke-width="1.2"/><path d="M11 0v15M0 7.5h22" stroke="#fff" stroke-width="5"/><path d="M11 0v15M0 7.5h22" stroke="#c8102e" stroke-width="3"/>',
+				fr_FR: '<rect width="22" height="15" fill="#fff"/><rect width="7.34" height="15" fill="#0055a4"/><rect x="14.66" width="7.34" height="15" fill="#ef4135"/>',
+				it_IT: '<rect width="22" height="15" fill="#fff"/><rect width="7.34" height="15" fill="#009246"/><rect x="14.66" width="7.34" height="15" fill="#ce2b37"/>',
+				de_DE: '<rect width="22" height="15" fill="#000"/><rect y="5" width="22" height="5" fill="#dd0000"/><rect y="10" width="22" height="5" fill="#ffce00"/>'
+			};
+			var NAMES = { pt_BR: 'Português', en_GB: 'English', fr_FR: 'Français', it_IT: 'Italiano', de_DE: 'Deutsch' };
+			function label(loc) {
+				return '<svg class="lang-flag" viewBox="0 0 22 15" aria-hidden="true">' + FLAGS[loc] + '</svg><span>' + NAMES[loc] + '</span>';
+			}
+			var btn = document.getElementById('langBtn'), menu = document.getElementById('langMenu');
+			btn.innerHTML = label(hzLocale);
+			HZ_LOCALES.forEach(function (loc) {
+				var li = document.createElement('li');
+				li.setAttribute('role', 'option');
+				li.setAttribute('aria-selected', loc === hzLocale ? 'true' : 'false');
+				li.tabIndex = 0;
+				li.innerHTML = label(loc);
+				function pick() {
+					close();
+					if (loc === hzLocale) return;
+					try { localStorage.setItem('hz_locale', loc); } catch (e) {}
+					location.reload();
+				}
+				li.addEventListener('click', pick);
+				li.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+				menu.appendChild(li);
+			});
+			function close() { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+			btn.addEventListener('click', function (e) {
+				e.stopPropagation();
+				var open = menu.hidden;
+				menu.hidden = !open;
+				btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+			});
+			document.addEventListener('click', function (e) { if (!document.getElementById('langPicker').contains(e.target)) close(); });
+			document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+		})();
+		// Após o login o cliente recarrega as traduções de data.user.locale (valor
+		// do servidor). Reescreve esse campo, só nesta página, para o idioma escolhido.
+		function hzApplyLocale(body, text) {
+			if (!/action=(autoLoginUser|loginUser|registerUser|registerUserSSO)(&|$)/.test('' + body)) return text;
+			try {
+				var r = JSON.parse(text);
+				if (r && r.data && r.data.user && typeof r.data.user.locale === 'string' && r.data.user.locale !== hzLocale) {
+					r.data.user.locale = hzLocale;
+					return JSON.stringify(r);
+				}
+			} catch (e) {}
+			return text;
+		}
+	</script>
 
 	<script type="text/javascript">
 		// --- Logger do cliente: envia console/erros/chamadas request.php p/ server/logs/client.log ---
@@ -146,6 +225,23 @@
 				// responseType arraybuffer/blob) ler responseText lanca InvalidStateError
 				// e quebrava o carregamento do jogo.
 				if ((''+this.__u).indexOf('request.php')!==-1) {
+					// Troca data.user.locale nas respostas de login (ver hzApplyLocale).
+					try{
+						var lx = this, lb = b, cache = null;
+						var desc = function(name){ return Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, name); };
+						var dText = desc('responseText'), dResp = desc('response');
+						var patched = function(){
+							var raw = dText.get.call(lx);
+							if (lx.readyState !== 4) return raw;
+							if (cache === null) cache = hzApplyLocale(lb, raw);
+							return cache;
+						};
+						Object.defineProperty(lx, 'responseText', { configurable:true, get: patched });
+						Object.defineProperty(lx, 'response', { configurable:true, get: function(){
+							var t = lx.responseType;
+							return (t === '' || t === 'text') ? patched() : dResp.get.call(lx);
+						}});
+					}catch(e){}
 					try{
 						var xhr = this, body = b;
 						xhr.addEventListener('load', function(){ try{ adoptSession(xhr.__u, body, xhr.responseText); }catch(e){} });
@@ -208,7 +304,7 @@
 		// --- Config do ambiente (equivale às globais da página oficial) ---
 		var appCDNUrl          = "https://hz-static-2.akamaized.net/";
 		var appConfigPlatform  = "standalone";
-		var appConfigLocale    = "pt_BR";
+		var appConfigLocale    = hzLocale;
 		var appConfigServerId  = "local";
 
 		// --- clientVars: como na página oficial, mas apontando p/ o servidor local ---
@@ -228,7 +324,7 @@
 			ssoInfo:            "",
 			uniqueId:           "local" + Math.floor(Date.now() / 1000),
 			server_id:          "local",
-			default_locale:     "pt_BR",
+			default_locale:     hzLocale,
 			blockRegistration:  "false",
 			isFriendbarSupported: "false"
 		};

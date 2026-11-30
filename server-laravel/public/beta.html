@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -42,23 +42,23 @@
   <div class="logo"><b>HERO<span>ZERO</span></b><span class="beta">BETA</span></div>
   <div class="card">
     <div class="tabs">
-      <button id="tabLogin" class="on" onclick="setTab('login')">Entrar</button>
-      <button id="tabReg" onclick="setTab('register')">Criar conta</button>
+      <button id="tabLogin" class="on" onclick="setTab('login')">Log in</button>
+      <button id="tabReg" onclick="setTab('register')">Create account</button>
     </div>
 
     <div id="fName" style="display:none">
-      <label>Nome do herói</label>
-      <input id="name" placeholder="Ex: SkelletonX" maxlength="20">
+      <label>Hero name</label>
+      <input id="name" placeholder="e.g. SkelletonX" maxlength="20">
     </div>
     <label>E-mail</label>
-    <input id="email" type="email" placeholder="voce@email.com" autocomplete="username">
-    <label>Senha</label>
+    <input id="email" type="email" placeholder="you@email.com" autocomplete="username">
+    <label>Password</label>
     <input id="password" type="password" placeholder="••••••" autocomplete="current-password">
 
-    <button class="go" id="submit" onclick="submit()">Entrar</button>
+    <button class="go" id="submit" onclick="submit()">Log in</button>
     <div class="msg" id="msg"></div>
   </div>
-  <div class="hint">Servidor local · banco herozero (Docker)</div>
+  <div class="hint">Local server · herozero database (Docker)</div>
 </div>
 
 <script>
@@ -68,7 +68,7 @@ function setTab(m){
   document.getElementById('tabLogin').classList.toggle('on', m==='login');
   document.getElementById('tabReg').classList.toggle('on', m==='register');
   document.getElementById('fName').style.display = m==='register' ? 'block' : 'none';
-  document.getElementById('submit').textContent = m==='register' ? 'Criar conta' : 'Entrar';
+  document.getElementById('submit').textContent = m==='register' ? 'Create account' : 'Log in';
   hide();
 }
 function hide(){ const el=document.getElementById('msg'); el.className='msg'; el.innerHTML=''; }
@@ -90,15 +90,15 @@ async function submit(){
       const id = { user_id: j.user_id, session_id: j.session_id, name: j.name };
       try { localStorage.setItem('hz_session', JSON.stringify(id)); } catch(e){}
       show(true,
-        (mode==='register' ? '✅ Conta criada!' : '✅ Login OK!') +
-        ` Entrando como <b>${j.name}</b>…` +
+        (mode==='register' ? '✅ Account created!' : '✅ Logged in!') +
+        ` Entering as <b>${j.name}</b>…` +
         `<pre>user_id: ${j.user_id} · character_id: ${j.character_id}</pre>`);
       const q = new URLSearchParams({ uid: j.user_id, sid: j.session_id, name: j.name });
       setTimeout(() => { location.href = '/?' + q.toString(); }, 700);
     } else {
-      show(false, '⚠️ ' + (j.error || 'Falha.'));
+      show(false, '⚠️ ' + (j.error || 'Failed.'));
     }
-  } catch(e){ show(false, 'Erro de conexão: ' + e.message); }
+  } catch(e){ show(false, 'Connection error: ' + e.message); }
 }
 document.getElementById('password').addEventListener('keydown', e => { if(e.key==='Enter') submit(); });
 </script>

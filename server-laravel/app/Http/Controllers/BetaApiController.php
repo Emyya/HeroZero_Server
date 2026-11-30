@@ -29,16 +29,16 @@ class BetaApiController extends Controller
         try {
             if ($action === 'register') {
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                    return $this->out(['ok' => false, 'error' => 'E-mail invalido.'], 400);
+                    return $this->out(['ok' => false, 'error' => 'Invalid e-mail.'], 400);
                 }
                 if (strlen($pass) < 4) {
-                    return $this->out(['ok' => false, 'error' => 'Senha muito curta (min. 4).'], 400);
+                    return $this->out(['ok' => false, 'error' => 'Password too short (min. 4).'], 400);
                 }
                 if ($name === '') {
                     $name = strstr($email, '@', true) ?: 'Heroi';
                 }
                 if (Db::value('SELECT id FROM `user` WHERE email = ?', [$email])) {
-                    return $this->out(['ok' => false, 'error' => 'E-mail ja registrado.'], 409);
+                    return $this->out(['ok' => false, 'error' => 'E-mail already registered.'], 409);
                 }
                 $session = bin2hex(random_bytes(15));
                 Db::exec(
@@ -56,7 +56,7 @@ class BetaApiController extends Controller
             if ($action === 'login') {
                 $u = Db::row('SELECT id, password_hash, session_id FROM `user` WHERE email = ?', [$email]);
                 if (!$u || !password_verify($pass, (string)$u['password_hash'])) {
-                    return $this->out(['ok' => false, 'error' => 'E-mail ou senha incorretos.'], 401);
+                    return $this->out(['ok' => false, 'error' => 'Incorrect e-mail or password.'], 401);
                 }
                 $session = bin2hex(random_bytes(15));
                 Db::exec(
@@ -78,11 +78,11 @@ class BetaApiController extends Controller
                                    'session_id' => $session, 'name' => (string)($char->name() ?? '')]);
             }
 
-            return $this->out(['ok' => false, 'error' => 'Acao desconhecida.'], 400);
+            return $this->out(['ok' => false, 'error' => 'Unknown action.'], 400);
         } catch (GameError $e) {
             return $this->out(['ok' => false, 'error' => $e->getMessage()], 400);
         } catch (\Throwable $e) {
-            return $this->out(['ok' => false, 'error' => 'Erro interno: ' . $e->getMessage()], 500);
+            return $this->out(['ok' => false, 'error' => 'Internal error: ' . $e->getMessage()], 500);
         }
     }
 
