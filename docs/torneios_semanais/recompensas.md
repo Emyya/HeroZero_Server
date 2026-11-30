@@ -66,6 +66,31 @@ Fórmula: `(levels[nivel+1].xp - levels[nivel].xp) * percentagem / 100`
 
 ---
 
+## Caixas de recompensa por posição (BUG-000200)
+
+| Torneio | Posição | Caixa | Peças |
+|---|---|---|---|
+| XP | 1.º | `surprise_box_xp_tournament_big_1` (Super-heroica) | 2 |
+| XP | 2.º–5.º | `surprise_box_xp_tournament_small_1` (Heroica) | 1 |
+| PvP | 1.º–10.º | `surprise_box_global_pvp_big_1` | 2 (inferido) |
+| PvP | 11.º–100.º | `surprise_box_global_pvp_small_1` | 1 (inferido) |
+
+Habilidades não tem caixa. **Oficial:** identificadores (`constants_json.data`), limites
+de posição (`UiLeaderboardCharacterTournamentLine` e `...GlobalTournamentLine` no JS) e
+os textos «duas peças»/«uma peça» da caixa de XP. **Inferido:** as quantidades de peças
+do PvP, por analogia. **Política local:** o sorteio das peças, igual ao do HeroCon
+(prioriza peças em falta; efeito conforme `effect_chance`; ver
+[HeroCon](../herocons/overview.md#abertura-das-caixas)).
+
+- Conjuntos: `xp_tournament_set` (Mago Sábio) e `global_pvp_set`.
+- `getTournamentRewards` cria a caixa uma só vez (item tipo 10) e guarda `item_id` no
+  registo; o cliente lê-a em `reward.item` (e em `items` da resposta).
+- `claimTournamentRewards` coloca-a na mochila; sem espaço devolve
+  `errInventoryNoEmptySlot` e reverte; `discard_item=true` elimina só a caixa.
+- Caixas por resgatar não podem ser vendidas nem usadas (`Tournament::assertItemsAvailable`).
+- Registos já resgatados não recebem a caixa retroativamente; pendentes recebem.
+- Abertura: `useInventoryItem` → `HeroConBox::open()`.
+
 ## Implementação
 
 - O diálogo de resultados apresenta o torneio PvP (key `4`) com o ícone de

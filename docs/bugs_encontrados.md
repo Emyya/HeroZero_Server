@@ -6834,3 +6834,39 @@ e leitor Python confirmados sincronizados. Não foi alterada a data real do host
 - docs/DOCKER.md
 - docs/Features.md
 - bots/overview.md
+
+## BUG-000200 (2026-11-26) — Torneios semanais de XP e PvP não entregavam a caixa de recompensa por posição
+
+[Sintoma]
+A classificação mostrava a «Caixa Super-heroica/Heroica do Mago Sábio» ao lado das
+posições premiadas, mas o resgate nunca a entregava.
+
+[Causa]
+`Tournament::finish()`, `displayRewards()` e `claimTournamentRewards` só tratavam donuts,
+atributos, XP e pontos do passe. Os identificadores `surprise_box_xp_tournament_*` e
+`surprise_box_global_pvp_*` existem nas constantes mas não eram usados.
+
+[Correcção]
+`Tournament::boxIdentifier()` calcula a caixa pela posição, com os limites do cliente
+(XP: 1.º grande, até 5.º pequena; PvP: até 10.º grande, até 100.º pequena). A caixa é
+criada uma só vez em `getTournamentRewards` (item tipo 10, `reward.item`) e entregue no
+resgate para a mochila; sem espaço devolve `errInventoryNoEmptySlot` e reverte tudo;
+`discard_item` elimina só a caixa. Caixas por resgatar não podem ser vendidas nem usadas.
+`HeroConBox` passou a abrir também os conjuntos `xp_tournament_set` e `global_pvp_set`.
+Os prémios já resgatados não são pagos retroativamente.
+
+[Validação]
+`test_tournament_rewards.php` (MySQL, rollback): limites de posição, criação única,
+resgate, mochila cheia, `discard_item`, bloqueio antes do resgate. Abertura das 4 caixas
+verificada (2 e 1 peças do conjunto certo). `test_herocon.php --mysql` sem regressões.
+Confirmação visual no browser pendente.
+
+[Ficheiros]
+- server-laravel/app/HeroZero/Tournament.php
+- server-laravel/app/HeroZero/HeroConBox.php
+- server-laravel/actions/getTournamentRewards.php
+- server-laravel/actions/claimTournamentRewards.php
+- server-laravel/actions/inventoryOps.php
+- server-laravel/actions/sellInventoryItems.php
+- scripts/testing/test_tournament_rewards.php
+- docs/torneios_semanais/recompensas.md

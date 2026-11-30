@@ -13,6 +13,7 @@ return function (array $params): array {
     $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
     if ($ids === []) return Live::accountState($userId);
     \HeroZero\Casino::assertItemsAvailable($char->id(), $ids);
+    \HeroZero\Tournament::assertItemsAvailable($char->id(), $ids);
 
     $pdo = Db::pdo();
     $nested = $pdo->inTransaction();

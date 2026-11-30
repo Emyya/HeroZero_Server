@@ -12,7 +12,7 @@ use HeroZero\GameTime;
 return function (array $params): array {
     $char = Character::loadByUser((int)($params['user_id'] ?? 0));
 
-    return Tournament::rewardTransaction($char->id(), static function () use ($char): array {
+    return Tournament::rewardTransaction($char->id(), static function () use ($char, $params): array {
         $char = Character::loadByUser($char->userId());
         if ((int)$char->field('pending_tournament_rewards') <= 0) {
             throw new GameError('errClaimTournamentRewardsNoRewards');
@@ -35,6 +35,9 @@ return function (array $params): array {
             $rewards['season_reward'] = Tournament::seasonReward($rewards, $progress, $end);
         }
         $season = $rewards['season_reward'];
+        // Caixa de recompensa por posição (XP/PvP): criada aqui se o resgate não passou pela leitura.
+        Tournament::ensureBoxItems($char, $rewards);
+        $hasBox = Tournament::boxItemIds($rewards) !== [];
 
         $totalDonuts     = 0;
         $totalStatPoints = 0;
@@ -84,6 +87,9 @@ return function (array $params): array {
             Season::givePoints($char->id(), max(0, (int)$season['amount']));
         }
 
+        // Sem espaço na mochila lança errInventoryNoEmptySlot e reverte tudo; discard_item elimina só a caixa.
+        Tournament::deliverBoxItems($char->id(), $char->level(), $rewards, filter_var($params['discard_item'] ?? false, FILTER_VALIDATE_BOOLEAN));
+
         Db::exec("UPDATE tournament_rewards SET claimed = 1 WHERE id = ?", [(int)$reward['id']]);
         Db::exec(
             "UPDATE `character` SET pending_tournament_rewards = GREATEST(0, pending_tournament_rewards - 1) WHERE id = ?",
@@ -102,6 +108,10 @@ return function (array $params): array {
         $out['season_progress'] = Season::progressForCharacter($char->id());
         $out['season_rewards'] = Season::rewardsForCharacter($char->id());
         $out['character']['active_season_progress_id'] = (int)$out['season_progress']['id'];
+        if ($hasBox) {
+            $out['inventory'] = $char->inventoryData($tpl['inventory'] ?? []);
+            $out['items'] = $char->itemsData($tpl['items'][0] ?? []);
+        }
         return $out;
     });
 };

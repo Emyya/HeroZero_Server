@@ -63,5 +63,50 @@ try {
     checkReward(Tournament::seasonReward([1=>['rank'=>1]],$progress,(int)$progress['ts_end'])['amount']===0, 'torneio que termina após temporada não concede pontos');
     $inactive=$progress;$inactive['status']=1;
     checkReward(Tournament::seasonReward([1=>['rank'=>1]],$inactive,$end)['amount']===0, 'temporada inativa não concede pontos');
+    // Caixas de recompensa por posição (limites iguais aos do cliente).
+    foreach ([[1,1,'surprise_box_xp_tournament_big_1'],[1,2,'surprise_box_xp_tournament_small_1'],[1,5,'surprise_box_xp_tournament_small_1'],[1,6,''],[1,0,''],
+        [2,1,''],[4,1,'surprise_box_global_pvp_big_1'],[4,10,'surprise_box_global_pvp_big_1'],[4,11,'surprise_box_global_pvp_small_1'],
+        [4,100,'surprise_box_global_pvp_small_1'],[4,101,'']] as [$key,$rank,$box])
+        checkReward(Tournament::boxIdentifier($key,$rank)===$box, "caixa tipo $key posição $rank");
+    $boxLocal = [1 => ['rank'=>1,'value'=>9,'donuts'=>75,'stat_points'=>10], 4 => ['rank'=>11,'value'=>3,'xp_percentage'=>45]];
+    // Chave única (torneio, herói): limpa os registos de teste anteriores (revertido no fim).
+    Db::exec('DELETE FROM tournament_rewards WHERE character_id = ? AND tournament_id = ?', [$cid,$tid]);
+    Db::exec('UPDATE `character` SET pending_tournament_rewards = 1 WHERE id = ?', [$cid]);
+    Db::exec('INSERT INTO tournament_rewards (tournament_id, character_id, week, rewards, claimed) VALUES (?, ?, 202641, ?, 0)', [$tid,$cid,json_encode($boxLocal)]);
+    $boxRid = (int)$pdo->lastInsertId();
+    $itemsBefore = (int)Db::value('SELECT COUNT(*) FROM items WHERE character_id = ?', [$cid]);
+    $res = $get($params); $boxRewards = json_decode($res['tournament_rewards']['rewards'], true);
+    $big = (int)($boxRewards[1]['reward']['item'] ?? 0); $small = (int)($boxRewards[4]['reward']['item'] ?? 0);
+    checkReward($big>0 && $small>0 && $big!==$small, 'leitura cria uma caixa por torneio e expõe reward.item');
+    checkReward((int)Db::value('SELECT COUNT(*) FROM items WHERE character_id = ?', [$cid])===$itemsBefore+2, 'leitura cria exatamente 2 itens');
+    checkReward(in_array($big, array_map('intval', array_column($res['items'], 'id')), true), 'item resolvível em items da resposta');
+    checkReward($get($params)===$res && (int)Db::value('SELECT COUNT(*) FROM items WHERE character_id = ?', [$cid])===$itemsBefore+2, 'reabrir não duplica caixas');
+    foreach ([$big, $small] as $id) { try { Tournament::assertItemsAvailable($cid, [$id]); throw new RuntimeException('Caixa pendente utilizável.'); } catch (GameError $e) {} }
+    echo "OK: caixas pendentes bloqueadas para venda/uso\n";
+    // Mochila cheia: reverte tudo e mantém o registo por resgatar.
+    $inv = Db::row('SELECT * FROM inventory WHERE character_id = ?', [$cid]); $saved = [];
+    foreach ($inv as $f=>$v) if (str_starts_with($f,'bag_item') && str_ends_with($f,'_id')) { $saved[$f]=$v; Db::exec("UPDATE inventory SET `$f`=? WHERE character_id=?", [(int)Db::value('SELECT MIN(id) FROM items WHERE character_id=?',[$cid]), $cid]); }
+    $coinsBox = (int)Db::value('SELECT premium_currency FROM `user` WHERE id = ?',[$uid]);
+    try { $claim($params); throw new RuntimeException('Resgate aceite com mochila cheia.'); }
+    catch (GameError $e) { checkReward($e->getMessage()==='errInventoryNoEmptySlot', 'mochila cheia rejeita com errInventoryNoEmptySlot'); }
+    checkReward((int)Db::value('SELECT claimed FROM tournament_rewards WHERE id = ?',[$boxRid])===0 && (int)Db::value('SELECT premium_currency FROM `user` WHERE id = ?',[$uid])===$coinsBox, 'mochila cheia não paga nem marca resgate');
+    foreach ($saved as $f=>$v) Db::exec("UPDATE inventory SET `$f`=? WHERE character_id=?", [$v, $cid]);
+    $free = 0; $inv = Db::row('SELECT * FROM inventory WHERE character_id = ?', [$cid]);
+    foreach ($inv as $f=>$v) if (str_starts_with($f,'bag_item') && str_ends_with($f,'_id') && (int)$v===0) $free++;
+    checkReward($free>=2, 'mochila com pelo menos 2 espaços livres para o teste');
+    $claimRes = $claim($params);
+    $bag = Db::row('SELECT * FROM inventory WHERE character_id = ?', [$cid]);
+    checkReward(in_array($big, array_map('intval', $bag), true) && in_array($small, array_map('intval', $bag), true), 'resgate coloca as duas caixas na mochila');
+    checkReward((int)Db::value('SELECT claimed FROM tournament_rewards WHERE id = ?',[$boxRid])===1 && isset($claimRes['inventory'], $claimRes['items']), 'resgate marcado e resposta com inventário/itens');
+    Tournament::assertItemsAvailable($cid, [$big, $small]);
+    echo "OK: depois do resgate as caixas ficam utilizáveis\n";
+    // discard_item elimina só a caixa e mantém os restantes prémios.
+    Db::exec('DELETE FROM tournament_rewards WHERE character_id = ? AND tournament_id = ?', [$cid,$tid]);
+    Db::exec('UPDATE `character` SET pending_tournament_rewards = 1 WHERE id = ?', [$cid]);
+    Db::exec('INSERT INTO tournament_rewards (tournament_id, character_id, week, rewards, claimed) VALUES (?, ?, 202642, ?, 0)', [$tid,$cid,json_encode([1=>['rank'=>2,'value'=>9,'donuts'=>60,'stat_points'=>7]])]);
+    $d = json_decode($get($params)['tournament_rewards']['rewards'], true); $dItem = (int)$d[1]['reward']['item'];
+    $coinsD = (int)Db::value('SELECT premium_currency FROM `user` WHERE id = ?',[$uid]);
+    $claim($params + ['discard_item'=>'true']);
+    checkReward(!Db::row('SELECT id FROM items WHERE id = ?',[$dItem]) && (int)Db::value('SELECT premium_currency FROM `user` WHERE id = ?',[$uid])===$coinsD+60, 'discard_item elimina a caixa e paga o resto');
 } finally { if ($pdo->inTransaction()) $pdo->rollBack(); }
 echo "PASS: integração MySQL com rollback.\n";

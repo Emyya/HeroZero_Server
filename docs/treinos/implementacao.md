@@ -331,7 +331,13 @@ Action: `refreshTrainingPool`
 Ficheiro: `actions/refreshTrainingPool.php`
 
 - Valida que não há treino ativo.
-- **Livre**: cooldown 600 s desde `ts_last_training`; erro `errGenerateNewTrainingsNotYetAllowed`.
+- **Gratuito diário** (botão em modo gratuito: o cliente envia `use_premium=false` e
+  `use_free=false`): um por dia civil do servidor (fuso de jogo). Se `ts_last_training` já é
+  de hoje devolve `errGenerateNewTrainingsFreeNotAllowed` e o cliente passa o botão a custo
+  (`showAsCost = isToday(ts_last_training_refresh)`). Como iniciar um treino também atualiza
+  `ts_last_training`, isso também consome o gratuito do dia.
+- **Automático** (`use_free=true`, quando as ofertas voltam por cooldown): cooldown 600 s desde
+  `ts_last_training`; erro `errGenerateNewTrainingsNotYetAllowed`.
 - **Premium**: gasta 1 donut; erro `errRemovePremiumCurrencyNotEnough`.
 - Atualiza `ts_last_training = GameTime::now()` → nova seed → novo pool.
 

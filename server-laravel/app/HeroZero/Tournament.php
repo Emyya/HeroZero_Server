@@ -529,9 +529,102 @@ final class Tournament
                 $entry['reward'] = ['type' => 4, 'amount' => max(0, (int)$entry['xp_amount']),
                     'type_2' => 0, 'amount_2' => 0];
             }
+            // Caixa por posição (calculada, por isso também cobre registos pendentes antigos).
+            $box = self::boxIdentifier($key, (int)($entry['rank'] ?? 0));
+            if ($box !== '') {
+                $entry['box'] = $box;
+                if ((int)($entry['item_id'] ?? 0) > 0) $entry['reward']['item'] = (int)$entry['item_id'];
+            }
             unset($entry);
         }
         return $rewards;
+    }
+
+    /** Identificadores oficiais das caixas de torneio (constants_json.data). */
+    private static function boxConstants(): array
+    {
+        $src = __DIR__ . '/../../public/assets/data/constants_json.data';
+        return AssetCache::slice('tournament_boxes_v1', $src, static function () use ($src): array {
+            $c = json_decode(gzuncompress(file_get_contents($src)), true, 512, JSON_THROW_ON_ERROR);
+            return array_filter($c, static fn($k) => str_contains($k, '_tournament_reward_reward_box_identifier_'), ARRAY_FILTER_USE_KEY);
+        });
+    }
+
+    /**
+     * Caixa de recompensa por posição, como o cliente decide a mostrar na classificação:
+     * XP (key 1) top 1 grande, top 5 pequena; PvP (key 4) top 10 grande, top 100 pequena.
+     * O torneio de habilidades não tem caixa.
+     */
+    public static function boxIdentifier(int $key, int $rank): string
+    {
+        if ($rank <= 0) return '';
+        $c = self::boxConstants();
+        if ($key === 1) {
+            return $rank === 1 ? (string)$c['xp_tournament_reward_reward_box_identifier_top_1']
+                : ($rank <= 5 ? (string)$c['xp_tournament_reward_reward_box_identifier_top_5'] : '');
+        }
+        if ($key === 4) {
+            return $rank <= 10 ? (string)$c['global_pvp_tournament_reward_reward_box_identifier_top_10']
+                : ($rank <= 100 ? (string)$c['global_pvp_tournament_reward_reward_box_identifier_top_100'] : '');
+        }
+        return '';
+    }
+
+    /** Cria uma só vez a caixa de cada torneio (tipo 10, como o HeroCon); o id fica guardado no registo. */
+    public static function ensureBoxItems(Character $char, array &$rewards): void
+    {
+        foreach ([1, 4] as $key) {
+            $box = (string)($rewards[$key]['box'] ?? '');
+            if ($box === '' || (int)($rewards[$key]['item_id'] ?? 0) > 0) continue;
+            $rewards[$key]['item_id'] = $char->createSpecialItem($box, 10);
+            $rewards[$key]['reward']['item'] = $rewards[$key]['item_id'];
+        }
+    }
+
+    /** Ids das caixas já criadas neste registo de prémios. */
+    public static function boxItemIds(array $rewards): array
+    {
+        $ids = [];
+        foreach ([1, 4] as $key) {
+            if ((int)($rewards[$key]['item_id'] ?? 0) > 0) $ids[$key] = (int)$rewards[$key]['item_id'];
+        }
+        return $ids;
+    }
+
+    /** Coloca as caixas na mochila (ou elimina-as com discard); sem espaço reverte o resgate inteiro. */
+    public static function deliverBoxItems(int $cid, int $level, array $rewards, bool $discard): void
+    {
+        foreach (self::boxItemIds($rewards) as $key => $itemId) {
+            $box = (string)$rewards[$key]['box'];
+            if (!Store::row('SELECT id FROM items WHERE id = ? AND character_id = ? AND identifier = ? FOR UPDATE', [$itemId, $cid, $box])) {
+                throw new GameError('errInventoryInvalidItem');
+            }
+            if ($discard) {
+                Store::exec('DELETE FROM items WHERE id = ? AND character_id = ?', [$itemId, $cid]);
+                continue;
+            }
+            $inv = Store::row('SELECT * FROM inventory WHERE character_id = ? FOR UPDATE', [$cid]);
+            $c = Missiles::constants();
+            $limit = $level >= (int)$c['inventory_bag3_unlock_level'] ? 18
+                : ($level >= (int)$c['inventory_bag2_unlock_level'] ? 12 : 6);
+            $slot = null;
+            for ($i = 1; $i <= $limit; $i++) {
+                if ($inv && (int)$inv['bag_item' . $i . '_id'] === 0) { $slot = 'bag_item' . $i . '_id'; break; }
+            }
+            if ($slot === null) throw new GameError('errInventoryNoEmptySlot');
+            Store::exec("UPDATE inventory SET `$slot` = ? WHERE character_id = ?", [$itemId, $cid]);
+        }
+    }
+
+    /** Caixas ainda por resgatar não podem ser vendidas/usadas antes do resgate. */
+    public static function assertItemsAvailable(int $cid, array $ids): void
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($id) => $id > 0));
+        if (!$ids) return;
+        foreach (Store::rows('SELECT rewards FROM tournament_rewards WHERE character_id = ? AND claimed = 0', [$cid]) as $row) {
+            $rewards = json_decode((string)(is_object($row) ? $row->rewards : $row['rewards']), true) ?? [];
+            if (array_intersect(self::boxItemIds($rewards), $ids)) throw new GameError('errInventoryInvalidItem');
+        }
     }
 
     /**

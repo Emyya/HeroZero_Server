@@ -4,8 +4,7 @@
 /assets/
 /server-laravel/public/assets/
 
-# Dados/montagens Docker e BD
-/containers/
+# Dados Docker e BD
 /docker/
 
 # Estado de execução local
@@ -39,3 +38,6 @@ tools/__pycache__/
 tools/capture/
 tools/reverse/
 *.har
+
+# Estado de runtime do relógio de jogo (offset de debug, por máquina)
+/server-laravel/storage/game_time_offset

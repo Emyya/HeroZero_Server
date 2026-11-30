@@ -2,10 +2,19 @@
 declare(strict_types=1);
 namespace HeroZero;
 
-/** Caixas solo HeroCon: conteúdo descrito nos textos do cliente html5_257. */
+/**
+ * Caixas de recompensa (HeroCon solo e torneios XP/PvP): conteúdo descrito nos textos do cliente html5_257.
+ * Grande = 2 peças, pequena = 1 peça (textos «Caixa Super-heroica/Heroica»). Para os torneios é uma inferência
+ * por analogia com o HeroCon: só o texto da caixa de XP foi confirmado no cliente.
+ */
 final class HeroConBox
 {
-    public const BOXES = ['surprise_box_solo_herocon_big_1'=>2,'surprise_box_solo_herocon_small_1'=>1];
+    public const BOXES = ['surprise_box_solo_herocon_big_1'=>2,'surprise_box_solo_herocon_small_1'=>1,
+        'surprise_box_xp_tournament_big_1'=>2,'surprise_box_xp_tournament_small_1'=>1,
+        'surprise_box_global_pvp_big_1'=>2,'surprise_box_global_pvp_small_1'=>1];
+    /** Conjunto de itens de cada caixa (item_set_identifier das constantes). */
+    private const SETS = ['surprise_box_xp_tournament_big_1'=>'xp_tournament_set','surprise_box_xp_tournament_small_1'=>'xp_tournament_set',
+        'surprise_box_global_pvp_big_1'=>'global_pvp_set','surprise_box_global_pvp_small_1'=>'global_pvp_set'];
 
     public static function open(int $cid, int $itemId): array
     {
@@ -31,23 +40,27 @@ final class HeroConBox
             $count=self::BOXES[$box['identifier']];
             if (count($slots)<$count) throw new GameError('errInventoryNoEmptySlot');
             $src=__DIR__.'/../../public/assets/data/constants_json.data';
-            $templates=AssetCache::slice('herocon_box_templates',$src,static function()use($src):array {
+            $set=self::SETS[$box['identifier']]??'solo_herocon_set';
+            // Variantes «-effect-» não são sorteáveis: o efeito é decidido por effect_chance da peça base.
+            $templates=AssetCache::slice('box_templates_v2_'.$set,$src,static function()use($src,$set):array {
                 $all=json_decode(gzuncompress(file_get_contents($src)),true,512,JSON_THROW_ON_ERROR);
-                return array_filter($all['item_templates'],static fn($t)=>($t['item_set_identifier']??null)==='solo_herocon_set' && (int)$t['type']<=7 && (int)($t['effect_chance']??0)>0);
+                return array_filter($all['item_templates'],static fn($t,$key)=>($t['item_set_identifier']??null)===$set && (int)$t['type']<=7
+                    && !str_contains((string)$key,'-effect-'),ARRAY_FILTER_USE_BOTH);
             });
+            $goalPrefix=$set==='solo_herocon_set'?'herocon_box_collected_':'tournament_box_collected_';
             $owned=[];
             foreach(Db::rows('SELECT identifier FROM items WHERE character_id=?',[$cid]) as $item) $owned[preg_replace('/-effect-.*$/','',$item['identifier'])]=true;
             $goals=Character::goalStatsFor($cid);$pool=array_keys($templates);$ids=[];
             foreach(range(1,$count) as $_) {
-                $missing=array_values(array_filter($pool,static fn($key)=>!isset($owned[$key]) && empty($goals['herocon_box_collected_'.$key])));
+                $missing=array_values(array_filter($pool,static fn($key)=>!isset($owned[$key]) && empty($goals[$goalPrefix.$key])));
                 $choices=$missing?:$pool;
                 $base=$choices[random_int(0,count($choices)-1)];$tpl=$templates[$base];
                 $identifier=$base;
-                if (random_int(1,100)<=(int)$tpl['effect_chance']) $identifier.='-effect-'.$tpl['effects'];
+                if ((int)($tpl['effect_chance']??0)>0 && random_int(1,100)<=(int)$tpl['effect_chance']) $identifier.='-effect-'.$tpl['effects'];
                 $id=Character::load($cid)->createEventRewardItem($identifier,(int)$tpl['type'],(int)$tpl['quality']);
                 Db::exec('UPDATE inventory SET `'.$slots[count($ids)].'`=? WHERE character_id=?',[$id,$cid]);
                 $ids[]=$id;$owned[$base]=true;
-                Character::bumpGoalStatFor($cid,'herocon_box_collected_'.$base,1);
+                Character::bumpGoalStatFor($cid,$goalPrefix.$base,1);
             }
             if ($charges===1) Db::exec('DELETE FROM items WHERE id=? AND character_id=?',[$itemId,$cid]);
             else Db::exec('UPDATE items SET charges=charges-1 WHERE id=? AND character_id=?',[$itemId,$cid]);

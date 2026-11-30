@@ -8,11 +8,12 @@ declare(strict_types=1);
  * Erros que o cliente trata:
  *   errGenerateNewTrainingsActiveTrainingFound  — ha treino em curso
  *   errGenerateNewTrainingsNotYetAllowed        — cooldown livre ainda nao expirou
- *   errGenerateNewTrainingsFreeNotAllowed       — refrescagem livre nao disponivel
+ *   errGenerateNewTrainingsFreeNotAllowed       — refresh gratuito diario ja usado hoje
  *   errGenerateNewTrainingsPremiumNotAllowed    — refrescagem premium nao disponivel
  *   errRemovePremiumCurrencyNotEnough           — donuts insuficientes
  *
- * Cooldown livre: training_cooldown = 600 s (ver balancing_constants.json).
+ * Refresh gratuito diario (use_free=false, use_premium=false): 1 por dia civil do servidor.
+ * Cooldown do refresh automatico (use_free=true): training_cooldown = 600 s.
  */
 
 use HeroZero\Character;
@@ -55,7 +56,14 @@ return function (array $params): array {
             throw new GameError('errGenerateNewTrainingsNotYetAllowed');
         }
     } else {
-        throw new GameError('errGenerateNewTrainingsFreeNotAllowed');
+        // Botão em modo gratuito: o cliente envia use_premium=false e use_free=false
+        // (onRefreshOffersClicked). Há um refresh gratuito por dia civil do servidor;
+        // o cliente mostra o custo quando ts_last_training_refresh é de hoje.
+        $tz  = Live::gameTimezone();
+        $day = static fn(int $ts): string => (new \DateTimeImmutable('@' . $ts))->setTimezone($tz)->format('Y-m-d');
+        if ($day($lastRefresh) === $day(GameTime::now())) {
+            throw new GameError('errGenerateNewTrainingsFreeNotAllowed');
+        }
     }
 
     // Actualiza o timestamp de refresh (= ts_last_training no nosso schema).

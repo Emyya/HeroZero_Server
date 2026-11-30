@@ -21,6 +21,7 @@ return function (array $params): array {
     $cid = $char->id();
     \HeroZero\HeroCon::assertItemsAvailable($cid, [$params['item_id'] ?? 0,$params['target_item_id'] ?? 0]);
     \HeroZero\Casino::assertItemsAvailable($cid, [$params['item_id'] ?? 0,$params['target_item_id'] ?? 0]);
+    \HeroZero\Tournament::assertItemsAvailable($cid, [$params['item_id'] ?? 0,$params['target_item_id'] ?? 0]);
 
     $slotField = static function (int $slot): ?string {
         $equip = [1 => 'mask_item_id', 2 => 'cape_item_id', 3 => 'suit_item_id', 4 => 'belt_item_id',

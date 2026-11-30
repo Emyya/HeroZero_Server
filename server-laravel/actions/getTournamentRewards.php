@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use HeroZero\{Character, Db, GameError, Tournament, Season};
+use HeroZero\{Character, Db, GameError, Live, Tournament, Season};
 
 return function (array $params): array {
     $char = Character::loadByUser((int)($params['user_id'] ?? 0));
@@ -16,8 +16,15 @@ return function (array $params): array {
             $end = (int)Db::value('SELECT ts_end FROM tournaments WHERE id = ?', [(int)$reward['tournament_id']]);
             $rewards['season_reward'] = Tournament::seasonReward($rewards, Season::ensureProgress($char->id()), $end);
         }
+        // A caixa é criada uma só vez; o cliente resolve reward.item em character.items antes do diálogo.
+        Tournament::ensureBoxItems($char, $rewards);
         $json = json_encode($rewards, JSON_THROW_ON_ERROR);
         Db::exec('UPDATE tournament_rewards SET rewards = ? WHERE id = ?', [$json, (int)$reward['id']]);
-        return ['tournament_rewards' => ['id' => (int)$reward['id'], 'week' => (int)$reward['week'], 'rewards' => $json]];
+        $out = ['tournament_rewards' => ['id' => (int)$reward['id'], 'week' => (int)$reward['week'], 'rewards' => $json]];
+        if (Tournament::boxItemIds($rewards)) {
+            $tpl = Live::template('autoLoginUser');
+            $out['items'] = $char->itemsData($tpl['items'][0] ?? []);
+        }
+        return $out;
     });
 };

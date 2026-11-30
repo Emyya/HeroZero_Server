@@ -20,6 +20,8 @@ This is a fork of the [*original project*](https://github.com/ySKELLETONX/HeroZe
 - 🔌 **Real-time socket**: Node.js reimplementation of the official socket
   (Engine.IO v2 / Socket.IO v2) that pushes `syncGame`/`syncGameAndGuild` events
   (e.g. guild chat) to connected clients, with HTTP-polling fallback. Currently not working as intended.
+- 📚 **Documentation**: almost all of the documentation in `docs/` is written in European Portuguese.
+
 ### 🧰 Technologies
 
 - 🐘 **PHP 8.4** + **Laravel 13** — game server and admin panel (Apache, `pdo_mysql`, APCu)
