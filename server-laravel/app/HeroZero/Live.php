@@ -9,6 +9,24 @@ namespace HeroZero;
  */
 final class Live
 {
+    /**
+     * Identificador deste servidor. Tem de ser igual em `extendedConfig.server_id`
+     * (initEnvironment/initGame: o cliente aplica-o À FORÇA por cima do
+     * clientVars) e no `server_id` de todos os heróis/adversários; se diferir,
+     * o cliente trata toda a gente como de outro servidor: esconde Atacar e
+     * Enviar mensagem no perfil e põe «local» antes dos nomes (BUG-000204).
+     */
+    public const SERVER_ID = 'local';
+
+    /** Força o server_id local no extendedConfig das respostas de arranque. */
+    public static function localServerConfig(array $data): array
+    {
+        if (isset($data['extendedConfig']) && is_array($data['extendedConfig'])) {
+            $data['extendedConfig']['server_id'] = self::SERVER_ID;
+        }
+        return $data;
+    }
+
     public static function template(string $action): array
     {
         if (Replay::has($action)) {
@@ -734,7 +752,7 @@ final class Live
         return $members;
     }
 
-    public static function leaderboardCharacters(array $tpl, string $sort = 'honor', int $limit = 0): array
+    public static function leaderboardCharacters(array $tpl, string $sort = 'honor', int $limit = 0, int $offset = 0): array
     {
         $sortSql = match ($sort) {
             'level' => 'c.`level` DESC, c.`xp` DESC',
@@ -752,10 +770,10 @@ final class Live
                FROM `character` c
                LEFT JOIN `guild` g ON g.`id` = c.`guild_id` AND g.`status` = 1
               WHERE c.`user_id` <> 0 AND c.`name` <> ''
-              ORDER BY {$sortSql}, c.`id` LIMIT " . (int)$limit
+              ORDER BY {$sortSql}, c.`id` LIMIT " . (int)$limit . " OFFSET " . max(0, $offset)
         );
         $out = [];
-        $rank = 1;
+        $rank = max(0, $offset) + 1;
         foreach ($rows as $r) {
             $value = $sort === 'level' ? (int)$r['level'] : ($sort === 'league' ? (int)$r['league_points'] : (int)$r['honor']);
             $item = [

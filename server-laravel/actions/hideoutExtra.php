@@ -1044,25 +1044,32 @@ return function (array $params): array {
 
         $total = (int)(Db::row('SELECT COUNT(*) AS n FROM `hideout`')['n'] ?? 0);
 
-        // Determina o rank central
+        // Rank central (BUG-000203): nome EXATO e posição real com a mesma ordenação
+        // da lista (empates por id); sem esconderijo/herói ou rank fora → erros do cliente.
         $centeredRank = 1;
-        if ($searchName !== null) {
-            $row = Db::row(
-                "SELECT COUNT(*) AS n FROM `hideout` h
-                  JOIN `character` c ON c.id = h.character_id
-                 WHERE " . ($pointsSort ? 'h.hideout_points' : 'h.current_level') . " > (
-                     SELECT " . ($pointsSort ? 'h2.hideout_points' : 'h2.current_level') . "
-                       FROM `hideout` h2 JOIN `character` c2 ON c2.id = h2.character_id
-                      WHERE c2.name LIKE ? LIMIT 1
-                 )",
-                ['%' . $searchName . '%']
-            );
-            $centeredRank = (int)($row['n'] ?? 0) + 1;
+        if ($searchName !== null && trim($searchName) !== '') {
+            $hideoutCharacter = (int)(Db::value(
+                "SELECT c.id FROM `character` c JOIN `hideout` h ON h.character_id = c.id
+                  WHERE c.name = ? LIMIT 1",
+                [trim($searchName)]
+            ) ?? 0);
+            if ($hideoutCharacter <= 0) {
+                throw new GameError('errRetrieveLeaderboardInvalidCharacter');
+            }
+            $centeredRank = (int)(Db::value(
+                "SELECT rank_pos FROM (SELECT h.character_id, ROW_NUMBER() OVER (ORDER BY $orderBy) AS rank_pos
+                   FROM `hideout` h JOIN `character` c ON c.id = h.character_id) ranked
+                  WHERE character_id = ?",
+                [$hideoutCharacter]
+            ) ?? 1);
         } elseif ($searchRank !== null) {
-            $centeredRank = max(1, min($total, $searchRank));
+            if ($searchRank < 1 || $searchRank > $total) {
+                throw new GameError('errRetrieveLeaderboardInvalidRank');
+            }
+            $centeredRank = $searchRank;
         }
 
-        $offset = max(0, $centeredRank - 25);
+        $offset = max(0, min($centeredRank - 25, $total - 50));
         $rows = Db::rows(
             "SELECT h.hideout_points, h.current_level,
                     c.id, c.name, c.gender, c.guild_id, c.ts_last_action,

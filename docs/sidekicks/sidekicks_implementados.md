@@ -117,6 +117,14 @@ Débitos premium SEMPRE atómicos ANTES do efeito
 
 - Rounds marcam `ae`/`de` (ids de battle effect do atacante/atacado), `dt`
   (tick veneno), `bf` (recuo); cargas limitam usos por luta; cliente só renderiza.
+- Reações em cadeia (`counter_crit`, `double_strike`, `double_dodge`) e o veneno
+  ao esquivar (`dot_dodge`) marcam o efeito na **ronda que as disparou**, do lado do
+  dono do pet (`Fight::markAt`): contra-ataque em `de` da ronda do crítico recebido,
+  golpe duplo em `ae` do primeiro golpe, golpe após esquiva em `de` da ronda
+  esquivada. Antes ficavam na última ronda gravada, muitas vezes do lado errado,
+  e o cliente não mostrava o efeito (BUG-000202). A ronda exata usada pelo
+  servidor oficial não está confirmada por captura; é a leitura das flags
+  `after_hit_effect` destes grupos.
 - **Sem efeito** (fora de âmbito): mísseis (`stage1_7`, `stage2_5`, `stage2_36`),
   troféu (`stage2_9`).
 

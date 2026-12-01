@@ -367,7 +367,9 @@ Imports: `+ HeroZero\Fight`, `+ HeroZero\League`, mantido `GuildArtifacts` (usad
 - Imports: `+ HeroZero\GameTime`, `+ HeroZero\League`;
 - ramo **dedicado** `retrieveLeagueGroupLeaderboard` inserido antes do fallback genérico
   de templates (que devolvia top-30 genérico com shape errada): validação de rank,
-  cálculo do centro (rank/nome/grupo), janela `LIMIT 50`, `LEFT JOIN guild` para
+  cálculo do centro (rank/nome/grupo), janela `LIMIT 50` (desde 2026-12-01: grupo
+  inteiro até 500 linhas, centrado — a pesquisa do cliente procura só na lista
+  recebida e aqui cada divisão é um grupo; BUG-000203), `LEFT JOIN guild` para
   `guild_name`/emblemas, `online_status` por `GameTime::now()`, resposta via
   `Live::timeKeys` com `character => []`.
 

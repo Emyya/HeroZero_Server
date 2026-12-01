@@ -241,6 +241,11 @@ return function (array $params): array {
             : (int)(Db::value("SELECT COUNT(*) FROM `character` WHERE name <> ''") ?? 0);
 
         $groupFilter = $groupId > 0 ? 'WHERE ch.`name` <> \'\' AND ch.`league_group_id` = ' . $groupId : "WHERE ch.`name` <> ''";
+        // A pesquisa da liga é feita pelo CLIENTE na lista recebida (Po.searchAndSelectByName).
+        // Aqui cada divisão é um grupo e pode ter centenas de heróis: enviar o grupo
+        // inteiro (até 500, centrado), não só 50, para a pesquisa os encontrar (BUG-000203).
+        $window = 500;
+        $windowStart = max(0, min($centerRank - intdiv($window, 2), $maxCharacters - $window));
 
         $rows = Db::rows(
             "SELECT h.* FROM
@@ -255,8 +260,8 @@ return function (array $params): array {
                   {$groupFilter}) h
              WHERE h.`rank` > ?
              ORDER BY h.`rank` ASC
-             LIMIT 50",
-            [max(0, $centerRank - 49)]
+             LIMIT {$window}",
+            [$windowStart]
         );
 
         $list = [];
@@ -288,6 +293,44 @@ return function (array $params): array {
             'centered_rank'           => $centerRank,
             'leaderboard_characters'  => $list,
             'max_characters'          => $maxCharacters,
+        ]);
+    }
+
+    // Ranking de heróis: pesquisa por nome/posição e páginas (BUG-000203). O
+    // cliente (rr.search/scrollUp/scrollDown) pede `character_name` ou `rank` e
+    // seleciona a linha com rank == centered_rank; espera max_characters = total.
+    if ($action === 'retrieveLeaderboard') {
+        $levelSort = (string)($params['level_sort'] ?? '') === 'true';
+        $order = $levelSort ? '`level` DESC, `xp` DESC, `id` ASC' : '`honor` DESC, `level` DESC, `id` ASC';
+        $total = (int)(Db::value("SELECT COUNT(*) FROM `character` WHERE user_id <> 0 AND name <> ''") ?? 0);
+        $rank = (int)($params['rank'] ?? 0);
+        $name = trim((string)($params['character_name'] ?? ''));
+        if ($rank !== 0) {
+            if ($rank < 1 || $rank > $total) {
+                throw new \HeroZero\GameError('errRetrieveLeaderboardInvalidRank');
+            }
+            $center = $rank;
+        } elseif ($name !== '') {
+            $found = (int)(Db::value("SELECT id FROM `character` WHERE name = ? AND user_id <> 0 LIMIT 1", [$name]) ?? 0);
+            if ($found <= 0) {
+                throw new \HeroZero\GameError('errRetrieveLeaderboardInvalidCharacter');
+            }
+            $center = (int)(Db::value(
+                "SELECT r FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY {$order}) AS r FROM `character`
+                  WHERE user_id <> 0 AND name <> '') ranked WHERE id = ?",
+                [$found]
+            ) ?? 1);
+        } else {
+            $center = 1;
+        }
+        // Janela de 50 que contém o centro; o scroll pede a posição seguinte/anterior.
+        $window = 50;
+        $offset = max(0, min($center - intdiv($window, 2), $total - $window));
+        $tpl = Live::template($action)['leaderboard_characters'][0] ?? [];
+        return Live::timeKeys([
+            'centered_rank'          => $center,
+            'leaderboard_characters' => Live::leaderboardCharacters($tpl, $levelSort ? 'level' : 'honor', $window, $offset),
+            'max_characters'         => $total,
         ]);
     }
 

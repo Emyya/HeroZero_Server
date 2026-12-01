@@ -6870,3 +6870,136 @@ Confirmação visual no browser pendente.
 - server-laravel/actions/sellInventoryItems.php
 - scripts/testing/test_tournament_rewards.php
 - docs/torneios_semanais/recompensas.md
+
+## BUG-000202 (2026-12-01) — Efeito de habilidades de pet em cadeia não aparecia na luta
+
+[Sintoma]
+Nas lutas, quando o pet ativava uma habilidade, por vezes não aparecia a animação do
+efeito nem o ícone da habilidade a acender. Acontecia quase sempre com o contra-ataque
+após crítico e às vezes com o golpe duplo e o golpe depois de esquivar.
+
+[Causa]
+`Fight::hit()` executava primeiro o golpe extra da reação (contra-ataque, golpe duplo,
+golpe após esquiva) e só depois marcava o efeito com `markLast`, que o acrescentava à
+**última ronda gravada**. Essa ronda já era a do golpe extra (ou de uma cadeia mais
+funda), onde o dono do pet é o atacante, mas o efeito ia para `de` (lado do atacado).
+O cliente (`PanelBattle.showAfterHitEffects`) procurava a habilidade nos ícones e no
+herói do lado errado e não mostrava nada. Medição com o motor real (2000 lutas):
+contra-ataque marcado do lado errado em 99% dos casos (3531 de 3557), golpe duplo em
+~0,6% (551 de 91 483).
+
+[Correcção]
+Cada golpe guarda o índice da sua ronda logo após gravá-la; as reações marcam o efeito
+nessa ronda (`markAt`), antes de executar o golpe extra: contra-ataque em `de` da ronda
+do crítico recebido, golpe duplo em `ae` do primeiro golpe, golpe após esquiva e veneno
+ao esquivar em `de` da ronda esquivada. Aparecem logo depois do golpe que as disparou
+(estes grupos são `after_hit_effect`). A ronda exata do servidor oficial não está
+confirmada por captura. Lutas já gravadas não são reescritas.
+
+[Validação]
+Sonda com o `Fight` real (2000 lutas com contra-ataque e golpe duplo nos dois lados):
+0 efeitos do lado errado (antes 4082). Segunda sonda (1500 lutas): contra-ataque sempre
+numa ronda de crítico seguida do contra-ataque, golpe duplo seguido de golpe do mesmo
+lado, golpe após esquiva e veneno ao esquivar em rondas esquivadas — 0 fora do sítio.
+`php -l`; `test_daily_combats.php`, `test_story_dungeon.php --offline` e
+`test_worldboss.php` (MySQL com rollback) passam. Confirmação visual no browser pendente.
+
+[Ficheiros]
+- server-laravel/app/HeroZero/Fight.php
+- docs/sidekicks/sidekicks_implementados.md
+
+## BUG-000203 (2026-12-01) — Pesquisa no ranking de heróis não encontrava o herói
+
+[Sintoma]
+Na aba «Heróis» das listas de ranking, pesquisar um nome (ex.: «teste») não levava
+à linha desse herói; a lista ficava no topo. Em `pesquisa.har` (Firefox) as três
+respostas a `retrieveLeaderboard` com `character_name=teste` tinham 1,6 MB, quase
+tudo `constants`, e o corpo gravado ficava a zeros a partir dos 768 KB (limite do
+browser ao gravar; a mesma truncagem já aparecia em `1.har`, BUG-000186).
+
+[Causa]
+`retrieveLeaderboard` não tinha ramo próprio em `leaderboard.php`: caía no caminho
+genérico, que ignorava `character_name` e `rank`, devolvia sempre `centered_rank = 1`
+e a lista completa de heróis (BUG-000097), e partia de `Live::template()`, que junta
+as constantes locais (`withLocalConstants`) a qualquer resposta montada de um modelo.
+O cliente (`rr.search`) seleciona a linha com `rank == centered_rank`, por isso ficava
+sempre no 1.º lugar; nome inexistente nunca dava `errRetrieveLeaderboardInvalidCharacter`.
+
+[Correcção]
+Ramo próprio para `retrieveLeaderboard`: com `character_name`, calcula a posição do
+herói com a mesma ordenação da lista (honra ou nível, desempate por id) e devolve
+`errRetrieveLeaderboardInvalidCharacter` se não existir; com `rank`, valida 1..total
+(`errRetrieveLeaderboardInvalidRank` fora disso, incluindo o número enorme que o
+cliente envia para texto não numérico); devolve uma janela de 50 linhas que contém
+a posição, `centered_rank` e `max_characters` = total — o scroll do cliente já pede a
+posição anterior/seguinte. Sem constantes na resposta. `Live::leaderboardCharacters`
+ganhou `offset` (por omissão 0; os outros rankings não mudam). Fica por rever o
+`withLocalConstants` aplicado a todos os modelos (afeta outras ações).
+
+[Validação]
+`php -l`. Chamada direta à ação contra a BD (só leitura, 446 heróis): «teste» na
+posição 416 (honra) e 446 (nível) com a linha centrada presente; nome inexistente →
+`errRetrieveLeaderboardInvalidCharacter`; posição 5 → centrada; posição enorme →
+`errRetrieveLeaderboardInvalidRank`; sem parâmetros → topo como antes. Respostas de
+~28 KB (antes 1,6 MB). Confirmação no browser pendente.
+
+Mesmo problema nos rankings do esconderijo e da liga (corrigido no mesmo dia):
+- esconderijo (`hideoutExtra.php`): a pesquisa usava `LIKE '%nome%'` (apanhava outros
+  nomes que contêm o pesquisado), calculava a posição como «quantos têm mais pontos + 1»
+  (num empate, centrava no primeiro empatado e o cliente selecionava outro herói) e,
+  sem esconderijo/herói, devolvia o topo. Agora: nome exato, posição real com a mesma
+  ordenação da lista (empate por id), `errRetrieveLeaderboardInvalidCharacter`/
+  `errRetrieveLeaderboardInvalidRank`, janela de 50 que contém o centro.
+- liga: a pesquisa é feita pelo cliente na lista recebida (`Po.searchAndSelectByName`),
+  mas o servidor enviava 50 linhas e aqui cada divisão é um grupo (203 heróis no
+  100001): quem não vinha nas 50 não era encontrado. Agora envia o grupo inteiro até
+  500 linhas, centrado. Heróis fora da liga (`league_group_id = 0`, ex.: «teste» com 100
+  de honra < 500) continuam a não aparecer, como no jogo oficial.
+
+Validação adicional (BD real, só leitura): esconderijo — herói empatado com outros
+(197.º) centrado na própria linha por pontos e por nível; «batatinha» não apanha
+«BatatinhaDoNorte»; «teste» sem esconderijo → `errRetrieveLeaderboardInvalidCharacter`;
+posição enorme → `errRetrieveLeaderboardInvalidRank`. Liga: grupo 100001 com 203/203
+linhas (75 KB) e laliene presente.
+
+[Ficheiros]
+- server-laravel/actions/leaderboard.php
+- server-laravel/actions/hideoutExtra.php
+- server-laravel/app/HeroZero/Live.php
+- docs/league/league.md
+
+## BUG-000204 (2026-12-01) — Sem botão de atacar no perfil e prefixo «local» nos nomes
+
+[Sintoma]
+Ao abrir o perfil de outro herói (ex.: «teste»), não aparecia o botão Atacar (nem
+Enviar mensagem) e por cima do nome surgia «local» com uma bandeira. Nos rankings os
+nomes apareciam como «local BrokenPipoca», «local glitchdechinelos», etc.
+
+[Causa]
+O cliente considera um herói «de outro servidor» quando `server_id` do herói ≠
+`Ra.config.server_id` (`Y.get_isOwnServer`) e, nesse caso, esconde Atacar/Enviar
+mensagem, mostra o servidor e a bandeira no perfil e prefixa o servidor nos rankings.
+O `index.html` define `server_id: "local"` e o servidor marca todos os heróis com
+`"local"`, mas `initEnvironment`/`initGame` enviavam `extendedConfig.server_id = "br30"`
+(captura do servidor oficial) e o cliente aplica-o à força (`Ra.config.extend(..., true)`
+no `initEnvironment`). Os adversários dos duelos vinham também com `"br30"` (modelo
+capturado), por isso só os duelos pareciam funcionar.
+
+[Correcção]
+`Live::SERVER_ID = 'local'` como fonte única: `Live::localServerConfig` força-o no
+`extendedConfig` de `initEnvironment` e `initGame`, e `getDuelOpponents` substitui o
+`server_id` de cada adversário. Os perfis (`requested_character`) e rankings já usavam
+`"local"`.
+
+[Validação]
+`php -l`. Pedidos HTTP reais ao servidor: `initEnvironment` e `initGame` com
+`extendedConfig.server_id = "local"`. Ação `getDuelOpponents` (laliene): todos os
+adversários com `"local"`; `getCharacter` da «teste»: `server_id "local"` e
+`requested_character_allowed_to_attack = true`. É preciso recarregar o jogo (o
+`initEnvironment` só corre no arranque). Confirmação no browser pendente.
+
+[Ficheiros]
+- server-laravel/app/HeroZero/Live.php
+- server-laravel/actions/initEnvironment.php
+- server-laravel/actions/initGame.php
+- server-laravel/actions/getDuelOpponents.php

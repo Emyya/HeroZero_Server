@@ -400,6 +400,10 @@ final class Fight
             if ($ae !== []) $round['ae'] = $ae;
             if ($de !== []) $round['de'] = $de;
             $this->rounds[] = $round;
+            // Índice desta ronda: as reações abaixo marcam o efeito AQUI (ronda que
+            // as disparou, lado do dono do pet) e não na última ronda gravada, que
+            // depois de uma cadeia já é a do golpe seguinte (BUG-000202).
+            $own = array_key_last($this->rounds);
 
             // dot_dodge: defensor que esquivou aplica DoT ao atacante
             foreach (($defender->sidekick ?? []) as $skillId => $rec) {
@@ -413,7 +417,7 @@ final class Fight
                     'left'   => $dRounds,
                     'effect' => $rec['effect'],
                 ];
-                $this->markLast('de', (int)$rec['effect']);
+                $this->markAt($own, 'de', (int)$rec['effect']);
                 break;
             }
 
@@ -424,8 +428,8 @@ final class Fight
                     if ($rec['charges'] >= 1 && $rec['uses'] >= $rec['charges']) continue;
                     if (self::randFloat() >= $rec['value1']) continue;
                     $defender->sidekick[$skillId]['uses']++;
+                    $this->markAt($own, 'de', (int)$rec['effect']);
                     $this->hit($defender, $attacker, $chain + 1);
-                    $this->markLast('de', (int)$rec['effect']);
                     break;
                 }
             }
@@ -622,6 +626,7 @@ final class Fight
         if ($ae !== []) $round['ae'] = $ae;
         if ($de !== []) $round['de'] = $de;
         $this->rounds[] = $round;
+        $own = array_key_last($this->rounds);   // ver nota no ramo da esquiva (BUG-000202)
 
         // -------------------------------------------------------- REACOES EM CADEIA
         // Contra-ataque apos critico recebido (stage1_4 e variantes counter_crit)
@@ -631,8 +636,8 @@ final class Fight
                 if ($rec['charges'] >= 1 && $rec['uses'] >= $rec['charges']) continue;
                 if (self::randFloat() >= $rec['value1']) continue;
                 $defender->sidekick[$skillId]['uses']++;
+                $this->markAt($own, 'de', (int)$rec['effect']);
                 $this->hit($defender, $attacker, $chain + 1);
-                $this->markLast('de', (int)$rec['effect']);
                 break;
             }
         }
@@ -644,21 +649,24 @@ final class Fight
                 if ($rec['charges'] >= 1 && $rec['uses'] >= $rec['charges']) continue;
                 if (self::randFloat() >= $rec['value1']) continue;
                 $attacker->sidekick[$skillId]['uses']++;
+                $this->markAt($own, 'ae', (int)$rec['effect']);
                 $this->hit($attacker, $defender, $chain + 1);
-                $this->markLast('ae', (int)$rec['effect']);
                 break;
             }
         }
     }
 
-    /** Adiciona um efeito ao ultimo round gravado (rounds de reacoes em cadeia). */
-    private function markLast(string $key, int $effect): void
+    /**
+     * Adiciona o efeito de uma reação à ronda que a disparou. `ae` = efeitos do
+     * atacante dessa ronda, `de` = do atacado; o cliente mostra-o no lado e nos
+     * ícones certos (after_hit_effect) logo a seguir a esse golpe.
+     */
+    private function markAt(?int $index, string $key, int $effect): void
     {
-        if ($this->rounds === [] || $effect <= 0) {
+        if ($index === null || !isset($this->rounds[$index]) || $effect <= 0) {
             return;
         }
-        $i = count($this->rounds) - 1;
-        $this->rounds[$i][$key][] = $effect;
+        $this->rounds[$index][$key][] = $effect;
     }
 
     /** @return array<int,array<string,mixed>> */
