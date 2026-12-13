@@ -6,6 +6,7 @@ use HeroZero\Db;
 use HeroZero\GameError;
 use HeroZero\GameTime;
 use HeroZero\Live;
+use HeroZero\Tournament;
 
 /** Registo atómico usado exclusivamente pelo provisionamento local dos bots. */
 return function (array $params): array {
@@ -38,6 +39,10 @@ return function (array $params): array {
         $char = Character::createNew($userId, '', $gender);
         $char->setName($name);
         $char->setAppearance($params);
+        // Inscrição nos torneios semanais ativos, como no loginUser/autoLoginUser:
+        // os bots entram com syncGame e nunca passam por um login. A base fica com
+        // os valores de criação, por isso todo o progresso da semana conta.
+        Tournament::ensureCharacterSnapshot($char);
         $data = Live::accountState($userId);
         if ($nested) $pdo->exec('RELEASE SAVEPOINT register_bot_account');
         else $pdo->commit();

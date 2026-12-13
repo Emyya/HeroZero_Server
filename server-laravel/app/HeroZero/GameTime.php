@@ -39,7 +39,10 @@ final class GameTime
         return self::$epoch;
     }
 
-    /** Segundos totais com o servidor ligado (sessões anteriores + atual). */
+    /**
+     * Segundos de jogo acumulados com o servidor ligado (sessões anteriores +
+     * atual), já multiplicados pela velocidade do relógio em cada intervalo.
+     */
     public static function uptime(): int
     {
         if (self::$cachedUptime !== null && self::$cachedAt === time()) {
@@ -56,6 +59,16 @@ final class GameTime
             : max(0, (int)@file_get_contents($accumFile));
         self::$cachedAt = time();
         return self::$cachedUptime;
+    }
+
+    /**
+     * Velocidade em vigor no relógio (1 = tempo real). O uptime já vem
+     * multiplicado por ela; serve só para informação (ex.: bots, /servertime).
+     */
+    public static function speed(): float
+    {
+        $state = json_decode((string)@file_get_contents(self::RUN_DIR.'/game_clock.json'), true);
+        return isset($state['speed']) && is_numeric($state['speed']) ? (float)$state['speed'] : 1.0;
     }
 
     /** Dia do servidor (1-based, avança a cada 24h de uptime). */

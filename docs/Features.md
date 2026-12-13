@@ -17,7 +17,10 @@ chamadas a `time()` do PHP por `GameTime::now()`. Permite:
 1. `GameTime.php` — classe central
    - `now()` → timestamp com offset de debug
    - `offset()` / `setOffset()` / `addDays()` / `addHours()` / `reset()`
-   - `uptime()` → segundos acumulados de server-up (sessões anteriores + atual)
+   - `uptime()` → segundos de jogo acumulados com o servidor ligado (sessões anteriores
+     + atual), já multiplicados pela velocidade do relógio
+   - `speed()` → velocidade em vigor (`.run/clock_speed`, ver
+     [DOCKER.md](DOCKER.md#velocidade-do-relógio))
    - `gameDay()` → dia do servidor (1-based, avança a cada 24h de uptime)
 
 2. `start.sh` — preserva/cria o epoch inicial e arranca a stack.

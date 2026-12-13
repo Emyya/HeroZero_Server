@@ -27,7 +27,32 @@ try {
     $check($read() === 86443000000000, 'Data civil interferiu no relógio');
     $clock->sample(0);
     $check($read() === 86443000000000, 'Relógio recuou');
-    echo "PASS: migração, 24h ligado, reinício sem tempo offline, frações e data civil isolada.\n";
+
+    // Velocidade: cada intervalo real conta x velocidade; mudar não gera saltos.
+    $clock = new ActiveGameClock($dir);
+    $clock->sample(5000000000, 12.0);
+    $check($read() === 86443000000000, 'Primeira amostra com velocidade somou tempo');
+    $clock->sample(5250000000, 12.0);
+    $check($read() === 86446000000000, 'x12: 250 ms reais não deram 3 s de jogo');
+    $clock->sample(6250000000, 1.0);
+    $check($read() === 86447000000000, 'Mudança para x1 não respeitou o novo intervalo');
+    $clock->sample(7250000000, 0.0);
+    $check($read() === 86447000000000, 'x0 não congelou o relógio');
+    $clock->sample(8250000000, 0.5);
+    $check($read() === 86447500000000, 'x0,5 não deu meio segundo');
+    $clock->sample(9250000000, 1000.0);
+    $check($read() === 86547500000000, 'Velocidade acima do máximo não foi limitada a x100');
+    $check((float)json_decode(file_get_contents($dir.'/game_clock.json'), true)['speed'] === 100.0,
+        'Velocidade em vigor não ficou registada');
+
+    $speedFile = $dir.'/'.ActiveGameClock::SPEED_FILE;
+    $check(ActiveGameClock::readSpeed($dir) === 1.0, 'Sem ficheiro devia valer x1');
+    foreach (['12' => 12.0, " 2,5\n" => 2.5, '0' => 0.0, 'abc' => 1.0, '-3' => 1.0, '101' => 1.0, '' => 1.0]
+        as $raw => $expected) {
+        file_put_contents($speedFile, (string)$raw);
+        $check(ActiveGameClock::readSpeed($dir) === $expected, "clock_speed '$raw' devia valer $expected");
+    }
+    echo "PASS: migração, 24h ligado, reinício sem tempo offline, frações, data civil isolada e velocidade.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, 'FAIL: '.$e->getMessage()."\n");
     exit(1);

@@ -21,8 +21,15 @@ if (function_exists('pcntl_async_signals')) {
         pcntl_signal($signal, static function () use (&$running): void { $running = false; });
     }
 }
+// A velocidade é relida a cada checkpoint: `.run/clock_speed` muda-se a quente.
+$speed = HeroZero\ActiveGameClock::readSpeed($directory);
 do {
-    $clock->sample(hrtime(true));
+    $clock->sample(hrtime(true), $speed);
+    $next = HeroZero\ActiveGameClock::readSpeed($directory);
+    if ($next !== $speed) {
+        fwrite(STDERR, sprintf("Relógio do jogo: velocidade x%s -> x%s\n", $speed, $next));
+        $speed = $next;
+    }
     usleep(250000);
 } while ($running);
-$clock->sample(hrtime(true));
+$clock->sample(hrtime(true), $speed);

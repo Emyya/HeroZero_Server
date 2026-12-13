@@ -14,9 +14,10 @@ __pycache__/
 *.pyc
 *.log
 
-# Bots (não publicar)
+# Bots e MCP para agentes LLM (não publicar)
 /bots/
 /bot.py
+/mcp.md
 
 # Backups com dados de jogadores
 /server-laravel/storage/database-backups/

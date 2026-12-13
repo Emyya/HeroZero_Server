@@ -27,6 +27,22 @@ try {
         [$charId, $userId, $name]) !== 1) {
         throw new RuntimeException('Personagem não foi criada na transação');
     }
+    // Inscrição nos torneios semanais ativos (XP, habilidades e PvP), com a base
+    // de criação: sem isto os bots só entravam no ciclo seguinte.
+    $active = array_map('intval', Db::column('SELECT id FROM tournaments WHERE type IS NOT NULL AND status = 1'));
+    if ($active === []) throw new RuntimeException('Sem torneios ativos para verificar a inscrição');
+    $snaps = Db::rows('SELECT tournament_id, xp_start, stat_base_start FROM tournament_snapshots WHERE character_id = ?', [$charId]);
+    $enrolled = array_map('intval', array_column($snaps, 'tournament_id'));
+    sort($active); sort($enrolled);
+    if ($enrolled !== $active) {
+        throw new RuntimeException('Inscrição nos torneios ativos em falta: '.json_encode(['ativos' => $active, 'inscrito' => $enrolled]));
+    }
+    $statBase = (int)Db::value('SELECT stat_base_stamina + stat_base_strength + stat_base_critical_rating + stat_base_dodge_rating FROM `character` WHERE id = ?', [$charId]);
+    foreach ($snaps as $snap) {
+        if ((int)$snap['xp_start'] !== 0 || (int)$snap['stat_base_start'] !== $statBase) {
+            throw new RuntimeException('Base do torneio diferente dos valores de criação: '.json_encode($snap));
+        }
+    }
     try {
         Router::dispatch('registerBotAccount', [
             'action' => 'registerBotAccount', 'email' => $email,
@@ -40,7 +56,7 @@ try {
     if (Db::value('SELECT id FROM `user` WHERE email = ?', [$email]) !== null) {
         throw new RuntimeException('Rollback deixou a conta de teste na BD');
     }
-    echo "PASS MySQL: registo atómico, nome presente, email duplicado rejeitado e rollback.\n";
+    echo "PASS MySQL: registo atómico, nome presente, inscrição nos torneios ativos com base de criação, email duplicado rejeitado e rollback.\n";
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     fwrite(STDERR, 'FAIL: '.$e->getMessage()."\n");

@@ -122,6 +122,22 @@ return function (array $params): array {
             ];
         }
         $data['guild_entries'] = $list;
+        // Convites pendentes deste herói (ids das equipas ativas que o convidaram).
+        // O servidor ainda não entrega o convite como mensagem, por isso é aqui
+        // que os bots o veem para o aceitar com joinGuild(invitation=true). A
+        // chave só vai quando há convites; o cliente lê apenas guild_entries.
+        $invitedBy = Db::column(
+            'SELECT gi.guild_id
+               FROM `guild_invites` gi
+               JOIN `character` c ON c.id = gi.character_id
+               JOIN `guild` g ON g.id = gi.guild_id AND g.status = 1
+              WHERE c.user_id = ?
+              ORDER BY gi.ts_creation DESC',
+            [$userId]
+        );
+        if ($invitedBy !== []) {
+            $data['guild_invitations'] = array_map('intval', $invitedBy);
+        }
         return $data;
     }
 

@@ -6934,7 +6934,8 @@ cliente envia para texto não numérico); devolve uma janela de 50 linhas que co
 a posição, `centered_rank` e `max_characters` = total — o scroll do cliente já pede a
 posição anterior/seguinte. Sem constantes na resposta. `Live::leaderboardCharacters`
 ganhou `offset` (por omissão 0; os outros rankings não mudam). Fica por rever o
-`withLocalConstants` aplicado a todos os modelos (afeta outras ações).
+`withLocalConstants` aplicado a todos os modelos (afeta outras ações; resolvido no
+BUG-000205).
 
 [Validação]
 `php -l`. Chamada direta à ação contra a BD (só leitura, 446 heróis): «teste» na
@@ -7003,3 +7004,74 @@ adversários com `"local"`; `getCharacter` da «teste»: `server_id "local"` e
 - server-laravel/actions/initEnvironment.php
 - server-laravel/actions/initGame.php
 - server-laravel/actions/getDuelOpponents.php
+
+## BUG-000205 (2026-12-05) — 82 ações enviavam as constantes inteiras (~1,4 MB) em cada resposta
+
+[Sintoma]
+Cada fim de duelo (`checkForDuelComplete`) devolvia ~1,4 MB, quando o diálogo só usa
+`duel` e `battle` (~2 KB). Uma varredura de todas as ações do `Router::HANDLERS`
+(conta de teste, cada ação numa transação com rollback) encontrou 82 ações com o
+bloco `constants` inteiro (~1,4 MB), entre elas:
+- `syncFriendBar`, que o cliente chama sozinho de 5 em 5 minutos (`FriendBar::sync`)
+  para cada jogador com amigos;
+- `getCharacter` (abrir o perfil de outro herói);
+- `getStreams` e `getStreamMessages` (correio e mensagens);
+- `renewSession`;
+- dungeons, outfits, mudanças óticas, prémios da época de liga e dos torneios
+  globais.
+
+As outras respostas que passam por `Live::accountState` levavam ~1 KB de constantes
+do casino.
+
+[Causa]
+`Live::template()` passa sempre por `Live::withLocalConstants()`, que junta as
+constantes locais (boosters, ligas, sidekicks, herobook, HeroCon, temporadas,
+casino) a qualquer resposta montada a partir de um modelo. Alguns handlers
+devolviam esse modelo:
+- `stateEcho.php`: `accountState($userId, overlayAccount($tpl))`, 74 ações;
+- `socialState.php`, `getCharacter.php`, `setUserSettings.php`,
+  `setCharacterAppearance.php`, `createPrivateConversation.php`,
+  `collectGoalReward.php` e o ramo genérico de `leaderboard.php`;
+- `checkForDuelComplete.php`.
+
+No cliente, o único `hasData("constants")` está em `onUserLogin`, alcançado só pelo
+`onLoginResponse` de `autoLoginUser`, `loginUser` e `loginUserSSO`. Todas as outras
+respostas passam por `updateData`, que ignora `constants`: era só peso. É o ponto
+que o BUG-000203 deixou «por rever».
+
+[Correcção]
+O `Router::dispatch` passa a chamar `dispatchAction` (o código anterior) e retira
+`constants` de todas as respostas, exceto as de `Router::CONSTANTS_ACTIONS`:
+`autoLoginUser`, `loginUser`, `loginUserSSO`, `registerUser`, `registerUserSSO`,
+`registerBotAccount` e `initGame`. Uma correção central cobre também ações futuras.
+O login continua a receber as constantes como antes. As ~1 KB do casino deixam de
+ir nas respostas que não são de login, mas o cliente já as ignorava.
+
+[Validação]
+- `php -l` em `Router.php` e `checkForDuelComplete.php`: sem erros.
+- Varredura repetida: 0 ações com `constants` (antes 82). As mesmas 233 respostas
+  e os mesmos 143 erros de parâmetros de antes. As somas de controlo das tabelas
+  ficaram iguais, exceto `character`, por causa de um jogador humano ativo ao
+  mesmo tempo.
+- HTTP real:
+  - `loginUser` com `constants` (1,45 MB, 73 chaves);
+  - sem `constants`: `checkForDuelComplete` 2,4 KB (antes 1,4 MB), `getCharacter`
+    28 KB, `syncFriendBar` 54 KB, `getStreams` 3 KB, `renewSession` e
+    `getLeagueTournamentReward` 51 KB.
+- Testes: `test_shop_refresh_response` e `test_bot_registration` passam.
+  `test_sidekick_sources` falha antes do `dispatch` por um texto em falta no pt_BR
+  (`sidekick_source/goal_different_sidekick_collected_140`); não tem a ver com esta
+  correção.
+- 10 bots durante 3 min: 92 pedidos, 0 erros; todos os duelos recebidos.
+- Confirmação no browser pendente: perfil de outro herói, correio, outfits, dungeon
+  e duelo.
+
+Fica de fora (não são constantes): `initEnvironment` devolve ~1,4 MB de
+`extendedConfig`, mas o cliente só a chama ao arrancar; as ações de sidekicks
+devolvem ~168 KB. Levantamento completo em `a_rever.md`.
+
+[Ficheiros]
+- server-laravel/app/HeroZero/Router.php
+- server-laravel/actions/checkForDuelComplete.php
+- docs/PROTOCOL.md
+- a_rever.md

@@ -235,6 +235,18 @@ Capturado (`tools/capture/02_initGame.json`, 1.48 MB):
 ```
 O personagem é aplicado via `refreshCharacter(data.character)` (vindo do login).
 
+### Onde vai o bloco `constants`
+
+O cliente só aplica `constants` nas respostas de login (`onLoginResponse` →
+`onUserLogin`, o único `hasData("constants")` do bundle), ou seja `autoLoginUser`,
+`loginUser` e `loginUserSSO`. As restantes respostas passam por `updateData`, que
+ignora esse bloco. Por isso o `Router::dispatch` retira `constants` de todas as
+respostas exceto `autoLoginUser`, `loginUser`, `loginUserSSO`, `registerUser`,
+`registerUserSSO`, `registerBotAccount` e `initGame` (`Router::CONSTANTS_ACTIONS`).
+Sem isto, as respostas montadas com `Live::template()` levavam ~1,4 MB de
+constantes (82 ações, incluindo `syncFriendBar` de 5 em 5 minutos). Levantamento
+em `a_rever.md`.
+
 ### Captura de referência
 `tools/br30.herozerogame.com.har` (sessão real, mundo br30) → extraída para
 `tools/capture/*.json` (52 pares request.php, ver `_index.txt`) via

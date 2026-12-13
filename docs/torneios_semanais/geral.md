@@ -119,7 +119,7 @@ Ao criar um torneio, é feito um snapshot de **todos os personagens existentes**
 - `guild_honor_start` — honor da guilda
 - `stat_base_start` — soma de stat_base_stamina + strength + critical_rating + dodge_rating
 
-Jogadores que entram **depois** do torneio ter começado recebem snapshot no primeiro login (`ensureSnapshot`, chamado em `autoLoginUser.php`).
+Jogadores que entram **depois** do torneio ter começado recebem snapshot no primeiro login (`ensureSnapshot`, chamado em `loginUser.php` e `autoLoginUser.php`). Os bots, que nunca fazem login (entram com `syncGame`), são inscritos no próprio `registerBotAccount`, com a base de criação.
 
 ---
 

@@ -26,7 +26,23 @@ docker compose logs -f game admin socket
 bash stop.sh
 ```
 
-Só é necessário Docker/Compose no host para executar o servidor. Dependências
+Antes de subir os containers, o `start.sh` prepara o que fica fora do git:
+
+- **`.env`**: se `server-laravel/.env` ou `admin-laravel/.env` não existirem, cria-os
+  (permissões 600) com uma `APP_KEY` nova (`base64:` de 32 bytes aleatórios, gerada
+  no host). O do jogo leva também `HZ_ENABLE_BETA_API=1`, sem o qual o `/beta-api`
+  (registo/login do `beta.html`) responde 404 em modo produção. Num `.env` existente
+  só preenche a `APP_KEY` se estiver vazia e não mexe em mais nada.
+- **Assets**: `python3 scripts/setup/download_assets.py --check` (sem rede). Se faltar
+  algo, corre o download com `--texture-fallback pl1` (retomável) e volta a verificar.
+  Se continuarem a faltar constantes ou texturas da UI, pára com erro; para o resto
+  deixa só um aviso, porque o proxy `/cdn/` tenta buscá-lo quando o jogo o pedir.
+  `HZ_SKIP_ASSET_CHECK=1 bash start.sh` salta este passo. Ver
+  [roteamento_assets.md](CDN/roteamento_assets.md).
+- **BD**: avisa quando `docker/mysql-data` está vazio, porque o MySQL vai criar uma BD
+  nova a partir do initdb.
+
+Docker/Compose e `python3` (só para os assets) são as dependências do host. Dependências
 Composer são instaladas dentro dos containers em volumes próprios. O código e
 os assets são montados a partir do projeto. O utilizador PHP corresponde ao UID/GID
 do utilizador que executa `start.sh`. Caches compilados ficam em volumes Docker.
@@ -46,6 +62,30 @@ Se o processo morrer abruptamente, pode perder-se apenas o intervalo desde o
 `started_at`, pois a sessão antiga não pode ser reconstruída com segurança após
 mudanças da data do host. O ficheiro `uptime_accumulated` continua atualizado
 para compatibilidade; não é somado ao valor de `game_clock.json`.
+
+### Velocidade do relógio
+
+O relógio pode andar mais depressa do que o tempo real. Cada intervalo real é
+multiplicado pela velocidade em vigor nesse intervalo, por isso mudar a
+velocidade nunca faz o tempo já decorrido saltar. A velocidade fica em
+`.run/clock_speed` (x1 se não existir) e é relida a cada checkpoint, sem
+reiniciar o container:
+
+```bash
+bash scripts/setup/clock_speed.sh        # mostra a velocidade configurada e em vigor
+bash scripts/setup/clock_speed.sh 12     # x12: um dia de jogo em 2 h reais
+bash scripts/setup/clock_speed.sh 1      # tempo real
+HZ_CLOCK_SPEED=12 bash start.sh          # define-a no arranque
+```
+
+Aceita de 0 (relógio parado) a 100. A velocidade em vigor aparece em
+`game_clock.json` e no campo `clock_speed` de `GET /servertime`; os bots usam-na
+para encurtar as esperas. Missões, energia, treinos, resets diários e temporadas
+usam `GameTime`, por isso aceleram em conjunto. O cliente HTML5 conta as
+contagens decrescentes com o relógio local, por isso um humano a jogar com
+velocidade acima de x1 vê os temporizadores mais lentos do que o servidor até ao
+próximo pedido. `reset_server.sh` apaga `.run`, por isso a velocidade volta a x1.
+
 O arranque executa os preparadores idempotentes de adversário de tutorial e
 casino de abertura dentro do container do jogo.
 
@@ -64,22 +104,18 @@ destrutiva, sem backup: limpa os dados de todas as tabelas de jogo, incluindo
 contas, personagens, equipas, pagamentos e calendários. Preserva o schema e o
 histórico técnico de migrações. Não apaga volumes nem a pasta MySQL.
 
-Também remove o epoch, uptime e offset do relógio, checkpoints de registo,
-estado individual, logs, planos de população, perfis e allowances dos bots.
-Planos manuais antigos gerados na raiz e em `bots/`, com as respetivas listas e
-manifestos, também são removidos para o launcher não voltar a adotá-los.
+Também remove o epoch, uptime, offset e velocidade do relógio e o estado e os
+logs dos bots (`bots/state/`, `bots/logs/`). Planos antigos do sistema de bots
+anterior, gerados na raiz e em `bots/`, também são removidos.
 O script deixa os serviços parados. O relógio começa na data em que for executado
 `bash start.sh` novamente; esse arranque prepara o adversário de tutorial e o
 casino inicial de três dias. O reset não é executado automaticamente.
 
-```bash
-bots/.venv/bin/python bots/setup_async.py --mode 2 --bots 300 --out contas300_docker.txt
-bots/.venv/bin/python bots/orchestrator_async.py --accounts contas300_docker.txt --bots 300
-```
+### Lançar os bots
 
-O padrão de `GAME_URL` é `http://127.0.0.1:8080/request.php` e o MySQL local usa
-3308. O preflight e a consulta inicial de constantes enviam assinatura `auth`.
-Nenhum bot é lançado automaticamente pelo Compose ou pelo start.sh.
+Com a stack ligada: `python3 bot.py 300`. Nenhum bot é lançado
+automaticamente pelo Compose ou pelo `start.sh`. Funcionamento, opções e
+controlo de CPU/RAM em `bots/bots.md` (pasta fora do git).
 
 ## Validação desta migração
 
@@ -90,52 +126,6 @@ partir de ambos os containers PHP e acesso ao socket pela rede interna.
 Testes de bots: 86 passaram e um foi ignorado por HAR opcional ausente. Nenhuma
 população de bots foi lançada. O preparador normal de arranque criou o adversário
 de tutorial que faltava; não houve limpeza da BD nem criação de backups.
-
-## Comando único para os bots locais
-
-Com a stack já ligada:
-
-```bash
-python3 bot.py 300
-# Ou diretamente, graças ao shebang:
-./bot.py 300
-# Opcional: nomes e equipas num ficheiro:
-python3 bot.py 300 nomes.txt
-```
-
-O launcher usa automaticamente `bots/.venv/bin/python`, quando disponível.
-Guarda o plano e allowances em `bots/state/populations/`, verifica/cria contas e
-inicia o orquestrador no mesmo processo. `Ctrl+C` termina a execução.
-Repetir o comando reutiliza a população; reduzir o número não elimina bots e
-voltar a aumentá-lo reutiliza os nomes anteriores. Crescer além do plano guardado
-acrescenta nomes. Na primeira utilização, adota o plano manual mais recente da
-raiz que tenha `.behavior.json`, se existir, e informa qual foi usado.
-Um ficheiro opcional deve ter pelo menos o número de nomes pedido e aceitar
-`nome` ou `nome:equipa`; `none` exclui atribuição inicial. Não é necessário indicar
-ficheiros JSON. Orçamentos persistidos são conservados, incluindo planos antigos
-que não tenham a nova divisão de 50%. Para uma população inteiramente nova,
-continua a divisão metade R$ 0–100, metade R$ 101–10000.
-
-Cada lote de até 10 contas prontas começa a jogar enquanto as restantes são
-preparadas. Se uma conta falhar, os bots prontos continuam; repetir o mesmo
-comando tenta resolver as pendentes, preservando nomes e allowances. Uma conta
-com registo incerto mantém o checkpoint e requer verificação antes de novo
-registo, para evitar duplicações. O setup permite até oito pedidos simultâneos,
-sem teto de pedidos por segundo; respostas lentas não bloqueiam os restantes.
-Um lock impede dois launchers simultâneos. Sem equipa explícita, cerca de 7,5%
-dos bots fundam equipas durante o jogo e os restantes procuram vagas.
-O endpoint local `/request.php` não aplica limite por IP: todos os bots vindos do
-host Docker partilham o mesmo IP. O executor não tem teto de pedidos por segundo
-por defeito; mantém até 32 pedidos em curso para não acumular ligações sem limite.
-`BOT_HTTP_CONCURRENCY` ajusta essa concorrência, e
-`BOT_REQUESTS_PER_SECOND` pode ativar voluntariamente um ritmo máximo. Um HTTP
-429 vindo de outro limite suspende os pedidos seguintes pelo `Retry-After`, sem
-reenviar automaticamente ações cujo efeito possa ser incerto.
-`python3 bot.py 300 --dry-run` prepara só o plano, sem criar contas ou iniciar bots.
-
-Validação do launcher: seis testes offline de persistência, crescimento, ficheiro
-opcional, adoção de planos e encadeamento setup/orquestrador. Suite: 92 passaram,
-um ignorado por HAR opcional ausente. Sem criação real de população nesta validação.
 
 ## Custo de CPU com populações de bots
 

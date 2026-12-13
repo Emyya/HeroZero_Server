@@ -65,7 +65,7 @@ HeroZero_Server/
 
 ## 🚀 Running
 
-Requirements: Docker with Docker Compose.
+Requirements: Docker with Docker Compose, and `python3` on the host to download the game assets.
 
 ```bash
 bash start.sh
@@ -73,10 +73,16 @@ bash start.sh
 
 `start.sh`:
 
-1. Builds and starts all containers (`docker compose up -d --build --wait`),
+1. Creates `server-laravel/.env` and `admin-laravel/.env` with a fresh `APP_KEY` when they
+   are missing (the game one also gets `HZ_ENABLE_BETA_API=1` for `beta.html` sign-up/login).
+2. Checks the game assets (`scripts/setup/download_assets.py --check`) and, if any are missing,
+   downloads them from the CDN (~330 MB the first time, resumable). It stops with an error if
+   the essential ones (constants, UI textures) cannot be obtained. Skip with `HZ_SKIP_ASSET_CHECK=1`.
+3. Warns when `docker/mysql-data` is empty (a new database will be created from `initdb`).
+4. Builds and starts all containers (`docker compose up -d --build --wait`),
    using the current user's UID/GID inside the PHP containers.
-2. Initialises the game clock in `.run/` on the first run.
-3. Runs the setup scripts `ensure_tutorial_player.php` and `ensure_opening_casino.php`.
+5. Initialises the game clock in `.run/` on the first run.
+6. Runs the setup scripts `ensure_tutorial_player.php` and `ensure_opening_casino.php`.
 
 Once it's up:
 

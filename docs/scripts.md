@@ -40,6 +40,7 @@ podem apresentar falhas mesmo com código de saída zero.
 
 | Ficheiro | Argumentos | Finalidade e efeito |
 |---|---|---|
+| [download_assets.py](../scripts/setup/download_assets.py) | `[--only CAT…] [--locales L…] [--texture-fallback MUNDO] [--force] [--dry-run] [--check]` | Corre no host (`python3`, sem dependências). Descarrega do CDN os ~15 500 assets listados em `server-laravel/data/initEnvironment.json` (`assetVersions` + texturas da UI), mais os sons e o `html5/basis_transcoder.wasm` tirados do `HeroZero.min.js`, para `server-laravel/public/assets/<categoria>/…`. Usa `assets/data/` na raiz como pasta real das constantes, com `public/assets/data` como symlink relativo. Retomável: salta os ficheiros existentes. Os que faltam ficam em `public/assets/_missing.txt`. `--texture-fallback pl1` faz um `initEnvironment` público (sem login) a um mundo oficial e grava a versão actual das texturas da UI que já não existem no CDN com o nome do hash que o cliente 257 pede. O fallback corre depois do download normal e só substitui o que nenhum CDN tem. `--check` não usa a rede e sai com 0 (completo), 1 (faltam não essenciais) ou 2 (faltam constantes/texturas da UI/symlink); é o que o `start.sh` usa. Ver [roteamento_assets.md](CDN/roteamento_assets.md). |
 | [advance_game_time.php](../scripts/testing/advance_game_time.php) | `DIAS` ou `--help` | Avança o relógio global em `DIAS × 86400` segundos, somando ao offset actual em `server-laravel/storage/game_time_offset`. Aceita inteiro positivo, mostra datas antes/depois e persiste entre reinícios. Não requer MySQL. O número «Dia N» de uptime não muda, e não resgata prémios automaticamente; afecta os prazos e calendários de todo o jogo. |
 | [give_donuts.php](../scripts/testing/give_donuts.php) | `"Herói" quantidade` ou `--help` | Acrescenta donuts ao saldo da conta, sem o substituir. Valida nome único, conta, inteiro positivo e limite da coluna; locks e transacção. Cada execução credita novamente. Mostra saldo antes/depois. `--help` não acede à BD. |
 | [fill_hideout_resources.php](../scripts/testing/fill_hideout_resources.php) | `"Herói"` | Enche cola e pedra até aos máximos efectivos do esconderijo, recalculados a partir das salas. Exige esconderijo e capacidade de depósito; não aumenta os máximos. |
@@ -74,6 +75,19 @@ Detalhes em [temporadas](seasons/atual.md#relação-com-o-relógio-interno-e-ava
 
 Sintaxe, argumentos e persistência verificados com ficheiros temporários;
 o relógio real do projecto não foi avançado durante a verificação.
+
+### Acelerar o relógio interno
+
+```bash
+bash scripts/setup/clock_speed.sh 12   # x12: um dia de jogo em 2 h reais
+bash scripts/setup/clock_speed.sh      # ver a velocidade atual
+```
+
+Ao contrário de `advance_game_time.php`, que dá um salto único, este script muda o
+ritmo a que o tempo passa daqui para a frente. Corre no host, a quente, e a mudança
+é persistente até se escolher outra velocidade. Detalhes em
+[DOCKER.md](DOCKER.md#velocidade-do-relógio). Teste offline:
+`scripts/testing/test_active_game_clock.php`, que corre dentro do container do jogo.
 
 ### Creditar donuts
 

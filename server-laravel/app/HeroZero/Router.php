@@ -415,7 +415,27 @@ final class Router
         'washInventoryItem'                       => 'inventoryOps.php',
     ];
 
+    /**
+     * Respostas que mantêm o bloco `constants`. No cliente só o login o aplica
+     * (onLoginResponse -> onUserLogin, único hasData("constants")); o registo e o
+     * initGame ficam por precaução. Todas as outras passam por updateData, que o
+     * ignora, e levavam ~1,4 MB de constantes do Live::template() (ver a_rever.md).
+     */
+    private const CONSTANTS_ACTIONS = [
+        'autoLoginUser', 'loginUser', 'loginUserSSO',
+        'registerUser', 'registerUserSSO', 'registerBotAccount', 'initGame',
+    ];
+
     public static function dispatch(string $action, array $params)
+    {
+        $data = self::dispatchAction($action, $params);
+        if (is_array($data) && !in_array($action, self::CONSTANTS_ACTIONS, true)) {
+            unset($data['constants']);
+        }
+        return $data;
+    }
+
+    private static function dispatchAction(string $action, array $params)
     {
         if (isset(self::HANDLERS[$action])) {
             $handler = require __DIR__ . '/../../actions/' . self::HANDLERS[$action];

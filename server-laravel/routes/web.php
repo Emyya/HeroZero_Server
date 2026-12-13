@@ -37,6 +37,7 @@ Route::match(['get', 'post'], '/servertime', function () {
         'real_time'     => time(),
         'game_day'      => \HeroZero\GameTime::gameDay(),
         'uptime_seconds'=> \HeroZero\GameTime::uptime(),
+        'clock_speed'   => \HeroZero\GameTime::speed(),
         'epoch'         => \HeroZero\GameTime::epoch(),
     ]);
 });
@@ -47,9 +48,16 @@ Route::get('/cdn/{path}', function (string $path) {
     if (file_exists($local)) {
         return response()->file($local, ['Cache-Control' => 'public, max-age=604800, immutable']);
     }
-    $upstream = 'https://hz-static-2.akamaized.net/' . $path;
+    // akamaized: o CDN de sempre (mais próximo do cliente 257); herozerogame: o CDN
+    // actual do jogo oficial, usado quando o primeiro já não tem o ficheiro.
     $ctx = stream_context_create(['http' => ['timeout' => 10]]);
-    $body = @file_get_contents($upstream, false, $ctx);
+    $body = false;
+    foreach (['https://hz-static-2.akamaized.net/', 'https://hz-static-2.herozerogame.com/'] as $cdn) {
+        $body = @file_get_contents($cdn . str_replace('%2F', '/', rawurlencode($path)), false, $ctx);
+        if ($body !== false) {
+            break;
+        }
+    }
     if ($body === false) {
         abort(404);
     }
